@@ -1,6 +1,9 @@
 // Copyright 2026 Andreas Jung
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using SlimCodeDesktop.Agents.Native.Mcp;
@@ -69,10 +72,87 @@ public sealed class McpTool : ITool
       var argsJson = args.ValueKind == JsonValueKind.Undefined ? "{}" : args.GetRawText();
 
       var result = await _handle.CallAsync(RemoteName, argsJson, ctx.Cancel).ConfigureAwait(false);
-      return result.IsError
-         ? new ToolResult { IsError = true, Content = result.Text }
-         : ToolResult.Ok(result.Text);
+
+      var text   = result.Text;
+      var images = _IngestImages(result.Images, ref text);
+
+      return new ToolResult { IsError = result.IsError, Content = text, Images = images };
    }
+
+   // -- images ---------------------------------------------------------------
+
+   /// <summary>
+   /// Decode the server's image parts through the same pipeline as a dropped
+   /// image or read_image (<see cref="ImageIngest"/>): downscaled to the pixel
+   /// cap and re-encoded, so a server can't push a 50-megapixel frame into
+   /// every later request. The bytes are third-party input; anything that
+   /// fails to decode becomes a note in the text instead of an error, so the
+   /// textual part of the result still reaches the model.
+   /// </summary>
+   private List<ImagePart>? _IngestImages(List<McpImage>? source, ref string text)
+   {
+      if (source == null || source.Count == 0) return null;
+
+      var images = new List<ImagePart>();
+      var notes  = new StringBuilder();
+
+      for (int i = 0; i < source.Count; i++)
+      {
+         var src   = source[i];
+         var label = "image " + (i + 1);
+
+         if (images.Count >= MAX_IMAGES_PER_CALL)
+         {
+            notes.Append('\n').Append(label).Append(" dropped: at most ")
+                 .Append(MAX_IMAGES_PER_CALL).Append(" images are accepted per call.");
+            continue;
+         }
+         if (src.Base64.Length / 4L * 3 > ImageIngest.MAX_SOURCE_BYTES)
+         {
+            notes.Append('\n').Append(label).Append(" dropped: larger than ")
+                 .Append(ImageIngest.MAX_SOURCE_BYTES / (1024 * 1024)).Append(" MB.");
+            continue;
+         }
+
+         byte[] bytes;
+         try { bytes = Convert.FromBase64String(src.Base64); }
+         catch (FormatException)
+         {
+            notes.Append('\n').Append(label).Append(" dropped: the data is not valid base64.");
+            continue;
+         }
+
+         bool jpeg = string.Equals(src.MimeType, "image/jpeg", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(src.MimeType, "image/jpg",  StringComparison.OrdinalIgnoreCase);
+         var name  = _handle.Name + "__" + RemoteName + " #" + (i + 1);
+
+         if (!ImageIngest.TryLoadBytes(bytes, name, jpeg, out var image, out var error) || image == null)
+         {
+            notes.Append('\n').Append(label).Append(" dropped: ").Append(error ?? "not a readable image").Append('.');
+            continue;
+         }
+         images.Add(image);
+      }
+
+      if (images.Count > 0)
+      {
+         notes.Append('\n').Append(images.Count == 1
+            ? "The image follows in the next message."
+            : "The " + images.Count + " images follow in the next message, in this order.");
+      }
+      text += notes.ToString();
+
+      return images.Count > 0 ? images : null;
+   }
+
+   // -- constants ------------------------------------------------------------
+
+   /// <summary>
+   /// Every delivered image stays in the conversation (and every later
+   /// request) for the rest of the session; a server returning a whole
+   /// gallery per call would eat the context window in a few turns.
+   /// </summary>
+   private const int MAX_IMAGES_PER_CALL = 8;
 
    // -- fields ---------------------------------------------------------------
 

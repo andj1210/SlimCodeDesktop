@@ -91,15 +91,28 @@ public sealed class McpServerIdentity
 }
 
 /// <summary>
+/// One <c>image</c> content part as the server sent it: still base64, not yet
+/// decoded or size-checked. <see cref="Tools.McpTool"/> normalizes it.
+/// </summary>
+public sealed class McpImage
+{
+   public string  Base64   { get; init; } = "";
+   public string? MimeType { get; init; }
+}
+
+/// <summary>
 /// Flattened <c>tools/call</c> result. The protocol returns a content array of
-/// mixed parts; the agent loop's tool results are plain text, so the parts are
-/// rendered into one string here and anything non-textual is announced rather
-/// than silently dropped.
+/// mixed parts: text parts are joined into <see cref="Text"/>, image parts are
+/// kept in <see cref="Images"/> (with a marker in the text at their position),
+/// and anything else non-textual is announced rather than silently dropped.
 /// </summary>
 public sealed class McpCallResult
 {
    public bool   IsError { get; init; }
    public string Text    { get; init; } = "";
+
+   /// <summary>Image parts in content order. Null when there were none.</summary>
+   public List<McpImage>? Images { get; init; }
 
    public static McpCallResult Failure(string message) =>
       new() { IsError = true, Text = message };
@@ -111,11 +124,12 @@ public sealed class McpCallResult
                      e.ValueKind == JsonValueKind.True;
 
       var parts = new List<string>();
+      List<McpImage>? images = null;
       if (result.TryGetProperty("content", out var content) &&
           content.ValueKind == JsonValueKind.Array)
       {
          foreach (var item in content.EnumerateArray())
-            _AppendPart(parts, item);
+            _AppendPart(parts, ref images, item);
       }
 
       // Newer servers may answer with structuredContent alone. Serve it as
@@ -129,10 +143,10 @@ public sealed class McpCallResult
       }
 
       var text = parts.Count > 0 ? string.Join("\n", parts) : "(no content)";
-      return new McpCallResult { IsError = isError, Text = text };
+      return new McpCallResult { IsError = isError, Text = text, Images = images };
    }
 
-   private static void _AppendPart(List<string> parts, JsonElement item)
+   private static void _AppendPart(List<string> parts, ref List<McpImage>? images, JsonElement item)
    {
       if (item.ValueKind != JsonValueKind.Object) return;
       var type = _Str(item, "type");
@@ -144,11 +158,28 @@ public sealed class McpCallResult
             break;
 
          case "image":
+         {
+            // Kept for the model to see (delivered by McpTool through the
+            // tool-image channel). The marker ties the text around it to the
+            // picture, in case a server interleaves captions and images.
+            var data = _Str(item, "data");
+            var mime = _Str(item, "mimeType");
+            if (string.IsNullOrEmpty(data))
+            {
+               parts.Add("[image omitted: the server sent no data]");
+               break;
+            }
+            images ??= new List<McpImage>();
+            images.Add(new McpImage { Base64 = data!, MimeType = mime });
+            parts.Add("[image " + images.Count + ": " + (mime ?? "unknown type") + "]");
+            break;
+         }
+
          case "audio":
          {
-            // The tool-result channel is text-only, so the bytes can't travel.
-            // Say what was withheld: a model told "[image omitted]" can ask for
-            // another route, one handed an empty result cannot.
+            // No audio input on the model side. Say what was withheld: a model
+            // told "[audio omitted]" can ask for another route, one handed an
+            // empty result cannot.
             var mime  = _Str(item, "mimeType");
             var b64   = _Str(item, "data");
             int bytes = b64 != null ? (int)(b64.Length * 3L / 4) : 0;

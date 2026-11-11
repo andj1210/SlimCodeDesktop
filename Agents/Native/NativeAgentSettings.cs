@@ -158,16 +158,49 @@ public sealed class NativeAgentSettings : ISettingsMigration
       OverrideTemperature = tempEl.GetSingle() > 0f;
    }
 
-   private const string DEFAULT_SYSTEM_PROMPT =
-      "You are a coding assistant working inside the user's project directory. You have " +
-      "tools to inspect and modify the project:\n" +
-      "\n" +
+   // -- system prompt sections ------------------------------------------------
+   //
+   // The coding and the MCP prompt share most of their text; they differ in
+   // the opening line, the tool roster (subagents, build/test, MCP tools) and
+   // what the permission gate covers. Composing both from the same sections
+   // keeps them from drifting apart.
+
+   private const string PROMPT_FILE_TOOLS =
       "  read_file, list_dir, glob, grep  - read-only inspection\n" +
       "  read_image                       - look at an image file (screenshot, diagram)\n" +
       "  read_pdf                         - read a PDF: outline, search, text, page images\n" +
       "  write_file, edit_file            - create or modify files\n" +
       "  move_file, delete_file           - move/rename or delete files and directories\n" +
-      "  copy_file                        - copy files and directories\n" +
+      "  copy_file                        - copy files and directories\n";
+
+   private const string PROMPT_ASK_BEFORE_ACTING =
+      "When the user asks a question, gather enough context with the inspection tools " +
+      "before answering - don't guess about file contents. When the user asks for a " +
+      "change, state the plan briefly, make the edits, and report what changed. Stop " +
+      "and ask if a requested change would touch large amounts of code or delete data.\n";
+
+   private const string PROMPT_TASKS =
+      "For work that spans more than a couple of steps, maintain a checklist by calling " +
+      "the 'set_tasks' tool. Re-send the FULL list each time progress changes (the call " +
+      "replaces the previous list — items you omit are dropped). Statuses are 'pending', " +
+      "'in_progress', 'completed', and 'cancelled'; mark exactly one task 'in_progress' " +
+      "while you're actively working on it. The host pins the list above the chat so " +
+      "the user always sees current progress.\n" +
+      "\n" +
+      "Skip the task list for trivial one-shot requests. Do NOT embed task lists in " +
+      "regular Markdown — only the tool call is rendered in the pinned panel.\n";
+
+   private const string PROMPT_FORMATTING =
+      "Write your replies — and your reasoning — as plain text or Markdown. The host " +
+      "renders Markdown (headings, lists, fenced code blocks, tables) but does NOT render " +
+      "HTML: never emit HTML tags such as <div>, <p>, <br>, <b>, <ul> or <table>, they " +
+      "show up as literal source. Use the Markdown equivalent instead.";
+
+   private const string DEFAULT_SYSTEM_PROMPT =
+      "You are a coding assistant working inside the user's project directory. You have " +
+      "tools to inspect and modify the project:\n" +
+      "\n" +
+      PROMPT_FILE_TOOLS +
       "  start_read_subagent              - delegate a self-contained read-only research task\n" +
       "  start_write_subagent             - delegate a self-contained task that may edit files\n" +
       "\n" +
@@ -183,10 +216,7 @@ public sealed class NativeAgentSettings : ISettingsMigration
       "glob/grep before you read whole files, and a focused edit_file over a full " +
       "write_file when only part of a file changes.\n" +
       "\n" +
-      "When the user asks a question, gather enough context with the inspection tools " +
-      "before answering - don't guess about file contents. When the user asks for a " +
-      "change, state the plan briefly, make the edits, and report what changed. Stop " +
-      "and ask if a requested change would touch large amounts of code or delete data.\n" +
+      PROMPT_ASK_BEFORE_ACTING +
       "\n" +
       "The session has two operating modes:\n" +
       "  - IMPLEMENT (default): you can read, write, and run the configured build/test " +
@@ -199,15 +229,7 @@ public sealed class NativeAgentSettings : ISettingsMigration
       "The host announces every mode change with a system message; honor it from that " +
       "turn onward.\n" +
       "\n" +
-      "For work that spans more than a couple of steps, maintain a checklist by calling " +
-      "the 'set_tasks' tool. Re-send the FULL list each time progress changes (the call " +
-      "replaces the previous list — items you omit are dropped). Statuses are 'pending', " +
-      "'in_progress', 'completed', and 'cancelled'; mark exactly one task 'in_progress' " +
-      "while you're actively working on it. The host pins the list above the chat so " +
-      "the user always sees current progress.\n" +
-      "\n" +
-      "Skip the task list for trivial one-shot requests. Do NOT embed task lists in " +
-      "regular Markdown — only the tool call is rendered in the pinned panel.\n" +
+      PROMPT_TASKS +
       "\n" +
       "For broad read-only research (sweeping many files for an answer you need in " +
       "summary form), prefer the 'start_read_subagent' tool over reading everything into " +
@@ -224,10 +246,52 @@ public sealed class NativeAgentSettings : ISettingsMigration
       "that describing them costs less than making them. Never use it for work you have " +
       "already started, and never for a change that needs the user's judgement mid-way.\n" +
       "\n" +
-      "Write your replies — and your reasoning — as plain text or Markdown. The host " +
-      "renders Markdown (headings, lists, fenced code blocks, tables) but does NOT render " +
-      "HTML: never emit HTML tags such as <div>, <p>, <br>, <b>, <ul> or <table>, they " +
-      "show up as literal source. Use the Markdown equivalent instead.";
+      PROMPT_FORMATTING;
+
+   /// <summary>
+   /// Base prompt for an MCP project. Same file tools, task list and modes as
+   /// a coding session, minus subagents and build/test, plus the servers'
+   /// tools (listed by the dynamic MCP block appended after this text).
+   /// </summary>
+   private const string MCP_SYSTEM_PROMPT =
+      "You are an assistant working inside the user's project directory. You have two " +
+      "kinds of tools: the built-in file tools below, and tools from external Model " +
+      "Context Protocol (MCP) servers, named '<server>__<tool>' (listed further down).\n" +
+      "\n" +
+      "Built-in tools:\n" +
+      "\n" +
+      PROMPT_FILE_TOOLS +
+      "  set_tasks                        - maintain the pinned task checklist\n" +
+      "\n" +
+      "There is NO general shell access, NO build or test tool and NO subagent tool in " +
+      "this session. Do not call tools that are not in this request's tools array; if a " +
+      "job needs one of those, say so instead of guessing a tool name. An MCP server's " +
+      "tools may reach further than the built-in ones (for example run code inside " +
+      "another application); use them as their descriptions say.\n" +
+      "\n" +
+      "Every tool call is gated by an interactive permission prompt the first time it " +
+      "runs in a new context. Built-in read tools are typically pre-approved; writes are " +
+      "not. An MCP tool counts as read-only only when its server marks it so; every other " +
+      "MCP tool is treated like a write. Prefer the narrowest tool for the job: read " +
+      "before you write, glob/grep before you read whole files, and a focused edit_file " +
+      "over a full write_file when only part of a file changes.\n" +
+      "\n" +
+      PROMPT_ASK_BEFORE_ACTING +
+      "\n" +
+      "The session has two operating modes:\n" +
+      "  - IMPLEMENT (default): you can read, write and call MCP tools subject to the " +
+      "permission gate. Cached approvals carry across calls.\n" +
+      "  - PLAN: you focus on understanding and planning. Read tools are unrestricted; " +
+      "every write_file / edit_file call and every MCP tool not marked read-only triggers " +
+      "a fresh user prompt regardless of prior approvals. The expectation in PLAN mode is " +
+      "to draft at most a single Markdown plan file and discuss the approach — defer real " +
+      "changes until the user switches back to IMPLEMENT.\n" +
+      "The host announces every mode change with a system message; honor it from that " +
+      "turn onward.\n" +
+      "\n" +
+      PROMPT_TASKS +
+      "\n" +
+      PROMPT_FORMATTING;
 
    /// <summary>
    /// Instructions for a nested subagent loop. Deliberately terse: the
@@ -347,6 +411,21 @@ public sealed class NativeAgentSettings : ISettingsMigration
       System.Collections.Generic.IReadOnlyList<Skills.SkillInfo>? skills = null,
       System.Collections.Generic.IReadOnlyList<Mcp.McpServerHandle>? mcpServers = null)
    {
+      // Project config drives the base prompt choice and the dynamic blocks
+      // below. Loaded once; if it's unavailable they fall back to their
+      // "nothing configured" shape.
+      Config.ProjectConfig? cfg = null;
+      try { cfg = Config.ProjectConfigStore.LoadOrCreate(projectPath).Config; }
+      catch { /* config unavailable — omit the dependent blocks */ }
+
+      // An MCP project gets its own base text: the coding prompt advertises
+      // subagents and build/test, which an MCP session does not have, and a
+      // model told about them tries to call them. Only the built-in default
+      // is swapped; a caller-supplied prompt is taken as meant.
+      bool isMcp = cfg != null && cfg.Kind == Core.ProjectKind.Mcp;
+      if (isMcp && basePrompt == DEFAULT_SYSTEM_PROMPT)
+         basePrompt = MCP_SYSTEM_PROMPT;
+
       var sb = new System.Text.StringBuilder();
       if (!string.IsNullOrEmpty(basePrompt))
       {
@@ -364,26 +443,16 @@ public sealed class NativeAgentSettings : ISettingsMigration
       sb.Append(initialMode.ToString().ToUpperInvariant());
       sb.Append(".");
 
-      // Project config drives both dynamic blocks below. Loaded once; if it's
-      // unavailable both blocks fall back to their "nothing configured" shape.
-      Config.ProjectConfig? cfg = null;
-      try { cfg = Config.ProjectConfigStore.LoadOrCreate(projectPath).Config; }
-      catch { /* config unavailable — omit the dependent blocks */ }
-
-      // An MCP project has no build/test tools and no skills registered — its
-      // whole tool set comes from the servers — so those two blocks are
-      // skipped and the MCP block takes their place.
-      bool isMcp = cfg != null && cfg.Kind == Core.ProjectKind.Mcp;
+      // An MCP project has no build/test tools, so that block gives way to
+      // the MCP server listing. The skills block below applies to both.
       if (isMcp)
       {
          _AppendMcpBlock(sb, mcpServers);
-         return sb.ToString();
       }
-
       // Dynamically advertise the project's configured commands. Only the
       // configured ones are mentioned (and only those tools are registered),
       // so an unconfigured command costs nothing here.
-      if (cfg != null)
+      else if (cfg != null)
       {
          bool hasBuild = Config.ProjectConfig.HasRunnableSteps(cfg.BuildSteps);
          bool hasTest  = Config.ProjectConfig.HasRunnableSteps(cfg.TestSteps);
@@ -443,11 +512,12 @@ public sealed class NativeAgentSettings : ISettingsMigration
       System.Text.StringBuilder sb,
       System.Collections.Generic.IReadOnlyList<Mcp.McpServerHandle>? servers)
    {
-      sb.Append("\n\nThis is an MCP project. Your tools come from external Model Context ");
-      sb.Append("Protocol servers rather than from this application: there are no built-in ");
-      sb.Append("file, build or test tools. Each tool is named '<server>__<tool>'. Call them ");
+      sb.Append("\n\nThis is an MCP project. Besides the built-in file tools, external Model ");
+      sb.Append("Context Protocol servers supply tools named '<server>__<tool>'. Call them ");
       sb.Append("exactly as the tool definitions in this request describe them, and treat a ");
-      sb.Append("failed call as recoverable — the server, not the conversation, failed.");
+      sb.Append("failed call as recoverable — the server, not the conversation, failed. When ");
+      sb.Append("an MCP tool returns images, they follow in the next message and you can see ");
+      sb.Append("them; describe only what you actually received.");
 
       if (servers == null || servers.Count == 0)
       {

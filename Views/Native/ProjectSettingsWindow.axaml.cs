@@ -98,7 +98,7 @@ public partial class ProjectSettingsWindow : Window
       Title = mcp ? "MCP project setup" : "Project setup";
 
       TxtIntro.Text = mcp
-         ? "Sessions in this project talk to MCP servers instead of using the built-in coding tools — no file, build, test or subagent tools, only what the servers advertise. Everything else about a session is unchanged: same transcript, resume, permission prompts and tool cards."
+         ? "Sessions in this project get the built-in file tools (read, write, images, PDFs, task list, skills) plus every tool the MCP servers below advertise — no build, test or subagent tools. Everything else about a session is unchanged: same transcript, resume, permission prompts and tool cards."
          : "Build / test steps the agent may run for this project. The model can only trigger these fixed steps (no free-form shell); each runs in order and stops at the first failure. 'Log on success' attaches a step's output even when it succeeds — failed steps always include their log.";
    }
 

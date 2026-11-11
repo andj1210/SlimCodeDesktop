@@ -77,18 +77,19 @@ public sealed class ToolRegistry
    }
 
    /// <summary>
-   /// Tool set for an MCP project: every tool the given (already connected)
-   /// handles advertise, and nothing else — no file tools, no subagents, no
-   /// project commands. A handle that failed to connect contributes nothing
-   /// and does not fail the registry, so one dead server still leaves the
-   /// others callable.
+   /// Tool set for an MCP project: the full file tool set of a coding session
+   /// (<see cref="CreateFullDefaults"/>) plus every tool the given (already
+   /// connected) handles advertise. The host adds set_tasks and use_skill as
+   /// for a coding session; subagents and build/test commands stay out. A
+   /// handle that failed to connect contributes nothing and does not fail the
+   /// registry, so one dead server still leaves the others callable.
    ///
-   /// Name collisions across servers cannot happen: each tool is registered
-   /// under "&lt;serverPrefix&gt;__&lt;tool&gt;".
+   /// Name collisions cannot happen: each MCP tool is registered under
+   /// "&lt;serverPrefix&gt;__&lt;tool&gt;", and no built-in name contains "__".
    /// </summary>
    public static ToolRegistry CreateMcp(IEnumerable<Mcp.McpServerHandle> handles)
    {
-      var r = new ToolRegistry();
+      var r = CreateFullDefaults();
       if (handles == null) return r;
       foreach (var h in handles)
       {

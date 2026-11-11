@@ -443,20 +443,26 @@ public partial class NativeAgentView : UserControl
    /// </summary>
    private ToolRegistry _BuildToolRegistry(bool withTaskCallback)
    {
-      // An MCP project's tool set is whatever its servers advertise, and
-      // nothing else: no file tools, no project commands, no subagents (a
-      // nested loop would need its own connections and its own catalog, which
-      // is not a v1 problem worth solving). Before the first send the handles
-      // have no tools yet and this is legitimately empty.
-      if (_IsMcpProject())
-         return ToolRegistry.CreateMcp(_mcpHandles);
-
-      var tools = ToolRegistry.CreateFullDefaults();
+      // An MCP project is a superset of a coding session's file side: the file
+      // tools, set_tasks and use_skill, plus whatever its servers advertise.
+      // No project commands and no subagents (a nested loop would need its
+      // own connections and its own catalog, which is not a v1 problem worth
+      // solving). Before the first send the handles have no tools yet and
+      // only the built-in part is present.
+      bool isMcp = _IsMcpProject();
+      var tools  = isMcp ? ToolRegistry.CreateMcp(_mcpHandles) : ToolRegistry.CreateFullDefaults();
 
       if (withTaskCallback)
       {
          tools.Register(new SetTasksTool(items =>
             Dispatcher.UIThread.Post(() => TaskPanel.SetTasks(items))));
+      }
+
+      if (isMcp)
+      {
+         if (_DiscoverSkills().Count > 0)
+            tools.Register(new UseSkillTool(_DiscoverSkills));
+         return tools;
       }
 
       // Two tools, not one tool with a mode argument: ITool.Category is
@@ -654,17 +660,28 @@ public partial class NativeAgentView : UserControl
       _appliedMode = _selectedMode;
       if (_gate != null) _gate.Mode = _appliedMode;
 
+      // The gate treats every MCP tool not marked read-only like a write, so
+      // in an MCP session that is what the announcement names instead of
+      // build/test, which such a session doesn't have.
+      bool isMcp = _IsMcpProject();
       string announce = _appliedMode switch
       {
-         AgentMode.Plan =>
-            "[Mode switch] You are now in PLAN mode. Focus on reading the code and " +
-            "drafting a plan; produce at most one Markdown plan file. The host will " +
-            "prompt the user for approval on every write or build/test run, ignoring " +
-            "prior grants.",
-         AgentMode.Implement =>
-            "[Mode switch] You are now in IMPLEMENT mode. You may write code and run " +
-            "the configured build/test commands subject to the standard permission gate " +
-            "(cached approvals carry across calls).",
+         AgentMode.Plan => isMcp
+            ? "[Mode switch] You are now in PLAN mode. Focus on reading and drafting a " +
+              "plan; produce at most one Markdown plan file. The host will prompt the user " +
+              "for approval on every write and every MCP tool call not marked read-only, " +
+              "ignoring prior grants."
+            : "[Mode switch] You are now in PLAN mode. Focus on reading the code and " +
+              "drafting a plan; produce at most one Markdown plan file. The host will " +
+              "prompt the user for approval on every write or build/test run, ignoring " +
+              "prior grants.",
+         AgentMode.Implement => isMcp
+            ? "[Mode switch] You are now in IMPLEMENT mode. You may write files and call " +
+              "MCP tools subject to the standard permission gate (cached approvals carry " +
+              "across calls)."
+            : "[Mode switch] You are now in IMPLEMENT mode. You may write code and run " +
+              "the configured build/test commands subject to the standard permission gate " +
+              "(cached approvals carry across calls).",
          _ => "[Mode switch] mode=" + _appliedMode,
       };
 

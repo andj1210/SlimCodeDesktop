@@ -65,8 +65,8 @@ public partial class NativeAgentView
       // exact prompt the model originally saw.
       // For an MCP project the handles have already connected (BtnSend_Click
       // does that first), so the prompt can name the tools the session was
-      // actually wired to. The skills list is passed regardless and simply
-      // ignored for MCP projects, which register no use_skill tool.
+      // actually wired to. MCP projects register use_skill too, so the skills
+      // catalog applies to both kinds.
       var skills = _DiscoverSkills();
       var effectivePrompt = NativeAgentSettings.BuildEffectiveSystemPrompt(
          s.SystemPrompt, _projectPath, DateTime.Now, _selectedMode, skills,
