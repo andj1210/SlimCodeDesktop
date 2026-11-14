@@ -172,6 +172,10 @@
          <DockPanel>
          <!-- Images staged for the next Send. Collapses itself when empty,
               so a text-only session sees exactly the layout it always had. -->
+         <!-- Messages sent while a turn runs, waiting for the loop's next
+              safe point (see NativeAgentView.Queue.cs). Hidden when empty. -->
+         <StackPanel x:Name="QueuedPanel" DockPanel.Dock="Top"
+                     Spacing="4" Margin="0,0,0,6" IsVisible="False"/>
          <native:AttachmentStrip x:Name="Attachments" DockPanel.Dock="Top"/>
          <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,Auto,Auto,Auto">
             <!-- Mode selector above Send/Cancel: pill pair, only the active

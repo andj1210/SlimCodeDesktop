@@ -98,6 +98,54 @@ public static class Platform
    /// </summary>
    public static bool PrefersReducedMotion() => false;
 
+   /// <summary>
+   /// Writes or removes the per-user launcher and icon (see
+   /// <see cref="DesktopEntry"/>). The file I/O runs in the background and
+   /// any failure is swallowed: a missing menu entry is not worth an error.
+   ///
+   /// Only the default profile acts, because the launcher starts that one
+   /// (no --profile), and so two profiles never fight over one file. Debug
+   /// builds stay out too, or every IDE run would repoint the menu entry at
+   /// bin/Debug. A run through the `dotnet` host has no app binary to point
+   /// at and is skipped as well.
+   /// </summary>
+   public static void SyncAppMenuEntry(bool enabled, System.Func<byte[]> iconPng)
+   {
+#if !DEBUG
+      if (!AppPaths.IsDefaultProfile)
+         return;
+
+      var dataHome = DesktopEntry.DataHome(
+         System.Environment.GetEnvironmentVariable("XDG_DATA_HOME"),
+         System.Environment.GetEnvironmentVariable("HOME"));
+      if (dataHome == null)
+         return;
+
+      string? exePath = null;
+      byte[]  icon    = System.Array.Empty<byte>();
+      if (enabled)
+      {
+         exePath = System.Environment.ProcessPath;
+         var appName = typeof(Platform).Assembly.GetName().Name;
+         if (string.IsNullOrEmpty(exePath) || System.IO.Path.GetFileName(exePath) != appName)
+            return;
+         try { icon = iconPng(); } catch { return; }
+      }
+
+      System.Threading.Tasks.Task.Run(() =>
+      {
+         try
+         {
+            if (exePath != null)
+               DesktopEntry.Install(dataHome, exePath, icon);
+            else
+               DesktopEntry.Remove(dataHome);
+         }
+         catch { }
+      });
+#endif
+   }
+
    // -- private --------------------------------------------------------------
 
    [DllImport("libc", SetLastError = true)]

@@ -92,6 +92,12 @@ public readonly record struct ShellCommand(
 //       motion (Slimmy) then holds still. False where the OS offers no
 //       cheap way to ask.
 //
+//   void SyncAppMenuEntry(bool enabled, Func<byte[]> iconPng)
+//       Bring the OS application-menu entry in line with the "Add to
+//       application menu" setting: create / refresh it when enabled, remove
+//       the app's own one when not. `iconPng` is only called when needed.
+//       No-op where the installer owns that entry (Windows).
+//
 //   string? RealPath(string existingPath)
 //       The physical, fully resolved absolute path of an EXISTING file or
 //       directory: every symlink / junction followed, short (8.3) names

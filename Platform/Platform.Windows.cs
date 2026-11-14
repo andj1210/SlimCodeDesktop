@@ -202,6 +202,11 @@ public static class Platform
       return !animate;
    }
 
+   /// <summary>No-op: Start menu and taskbar take the icon from the exe.</summary>
+   public static void SyncAppMenuEntry(bool enabled, System.Func<byte[]> iconPng)
+   {
+   }
+
    // -- private --------------------------------------------------------------
 
    private const uint SPI_GETCLIENTAREAANIMATION = 0x1042;

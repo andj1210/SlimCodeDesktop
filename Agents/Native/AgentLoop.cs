@@ -189,6 +189,18 @@ public sealed class AgentLoop
    /// </summary>
    public string? SubagentLabel { get; set; }
 
+   /// <summary>
+   /// Messages the user sent while this loop was running. Drained before
+   /// every LLM request of a run: right after a block of tool results (and
+   /// whatever the loop appends behind them: tool images, the malformed-call
+   /// note), never between an assistant's tool_calls and their results.
+   /// Each drained message is appended as an ordinary user turn, raising
+   /// <see cref="MessageAdded"/> (persistence) and
+   /// <see cref="UserMessageInjected"/> (rendering). Null = no steering, which
+   /// is what subagent loops use.
+   /// </summary>
+   public UserMessageQueue? SteeringQueue { get; set; }
+
    // -- events ---------------------------------------------------------------
 
    /// <summary>Fires for each streamed text fragment of the current assistant turn.</summary>
@@ -239,6 +251,14 @@ public sealed class AgentLoop
    /// The persistence layer subscribes to this to write JSONL records.
    /// </summary>
    public event Action<ChatMessage>? MessageAdded;
+
+   /// <summary>
+   /// Fires for each queued user message the loop appended from
+   /// <see cref="SteeringQueue"/>, after its <see cref="MessageAdded"/>.
+   /// Not raised for the message passed to <see cref="RunAsync"/>: the host
+   /// rendered that one itself when it sent it.
+   /// </summary>
+   public event Action<ChatMessage>? UserMessageInjected;
 
    /// <summary>Fires once per stream when the provider reports token usage.</summary>
    public event Action<LlmUsage>? UsageReported;
@@ -344,6 +364,46 @@ public sealed class AgentLoop
       await _DriveLoop(cancel).ConfigureAwait(false);
    }
 
+   /// <summary>
+   /// Start a run from whatever is waiting in <see cref="SteeringQueue"/>:
+   /// the user queued messages during a run that then ended without another
+   /// LLM call. Returns false, without running and without raising
+   /// <see cref="TurnCompleted"/>, when the queue is empty (or not set), so
+   /// a request never goes out on a history that ends in an assistant turn.
+   /// </summary>
+   public async Task<bool> RunQueuedAsync(CancellationToken cancel)
+   {
+      if (!_InjectQueuedMessages())
+         return false;
+      await _DriveLoop(cancel).ConfigureAwait(false);
+      return true;
+   }
+
+   // Append every queued user message to history. Only called where the
+   // history tail is a complete unit (a user turn, or an assistant turn whose
+   // tool calls all have results), so the wire's tool_calls → tool-results
+   // adjacency can't be broken. True when anything was appended.
+   private bool _InjectQueuedMessages()
+   {
+      var queued = SteeringQueue?.TakeAll();
+      if (queued == null || queued.Count == 0)
+         return false;
+
+      foreach (var q in queued)
+      {
+         var msg = new ChatMessage
+         {
+            Role    = ChatRole.User,
+            Content = q.Text,
+            Images  = q.Images is { Count: > 0 } ? new List<ImagePart>(q.Images) : null,
+         };
+         _history.Add(msg);
+         MessageAdded?.Invoke(msg);
+         UserMessageInjected?.Invoke(msg);
+      }
+      return true;
+   }
+
    private async Task _DriveLoop(CancellationToken cancel)
    {
       var specs = _tools.BuildSpecs();
@@ -359,6 +419,11 @@ public sealed class AgentLoop
          for (int iter = 0; iter < MaxIterations; iter++)
          {
             cancel.ThrowIfCancellationRequested();
+
+            // The one safe point for user steering: every path that reaches
+            // the next request has already appended the full result block of
+            // the previous assistant turn (or the run's opening user turn).
+            _InjectQueuedMessages();
 
             var request = new LlmRequest
             {

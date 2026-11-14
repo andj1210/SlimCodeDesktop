@@ -104,6 +104,77 @@ $artifacts = New-Object System.Collections.Generic.List[string]
 
 # Publishes a self-contained, folder-based build and archives it into dist\.
 # Throws on failure.
+# Escapes one path for an mtree line: every UTF-8 byte that is a control
+# character, a space, non-ASCII, or one of \ # = becomes a \ooo octal escape.
+function ConvertTo-MtreePath([string]$Path) {
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($b in [System.Text.Encoding]::UTF8.GetBytes($Path)) {
+        if ($b -le 0x20 -or $b -ge 0x7f -or $b -eq 0x5c -or $b -eq 0x23 -or $b -eq 0x3d) {
+            [void]$sb.Append('\' + [Convert]::ToString($b, 8).PadLeft(3, '0'))
+        }
+        else {
+            [void]$sb.Append([char]$b)
+        }
+    }
+    return $sb.ToString()
+}
+
+# Packs SourceDir into a .tar.gz with Unix modes set explicitly: NTFS has no
+# executable bit, so a plain `tar -czf` stores 0644 for the binary too. bsdtar
+# (libarchive) reads an mtree manifest instead, which states each entry's mode
+# and owner; file contents are read from disk relative to the current folder.
+function New-TarGzWithModes {
+    param(
+        [string]   $SourceDir,
+        [string]   $ArchivePath,
+        [string[]] $Executables
+    )
+
+    $root  = (Resolve-Path -LiteralPath $SourceDir).Path.TrimEnd('\')
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add("#mtree")
+    $lines.Add("/set uid=0 gid=0 uname=root gname=root")
+
+    $found = @{}
+    Get-ChildItem -LiteralPath $root -Recurse -Force | Sort-Object FullName | ForEach-Object {
+        $rel  = "./" + $_.FullName.Substring($root.Length + 1).Replace('\', '/')
+        $path = ConvertTo-MtreePath $rel
+        if ($_.PSIsContainer) {
+            $lines.Add("$path type=dir mode=0755")
+        }
+        elseif ($_.DirectoryName.TrimEnd('\') -eq $root -and $Executables -contains $_.Name) {
+            $lines.Add("$path type=file mode=0755")
+            $found[$_.Name] = $true
+        }
+        else {
+            $lines.Add("$path type=file mode=0644")
+        }
+    }
+
+    # The app binary must be there; createdump only ships with some runtimes.
+    if (-not $found.ContainsKey($Executables[0])) {
+        throw "$($Executables[0]) not found in $root -- refusing to pack."
+    }
+
+    $manifest = [System.IO.Path]::GetTempFileName()
+    try {
+        [System.IO.File]::WriteAllLines($manifest, $lines, [System.Text.Encoding]::ASCII)
+        Push-Location -LiteralPath $root
+        try {
+            tar -czf $ArchivePath "@$manifest"
+            if ($LASTEXITCODE -ne 0) {
+                throw "tar failed for $ArchivePath with exit code $LASTEXITCODE"
+            }
+        }
+        finally {
+            Pop-Location
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $manifest -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Invoke-PublishArchive {
     param(
         [Parameter(Mandatory)][string]$Runtime,
@@ -151,17 +222,15 @@ function Invoke-PublishArchive {
 
     Write-Host "Packaging $archiveName ..." -ForegroundColor Cyan
     if ($ext -eq "tar.gz") {
-        # bsdtar ships with Windows 10 1803+. Fall back to a zip if absent --
-        # the exec bit is lost either way (see the note printed at the end), so
-        # the format is a convention, not a capability.
+        # bsdtar ships with Windows 10 1803+. Fall back to a zip if absent
+        # (which loses the exec bit; see the note printed at the end).
         if (Get-Command tar -ErrorAction SilentlyContinue) {
-            tar -czf $archivePath -C $publishDir .
-            if ($LASTEXITCODE -ne 0) {
-                throw "tar failed for $archiveName with exit code $LASTEXITCODE"
-            }
+            New-TarGzWithModes -SourceDir $publishDir -ArchivePath $archivePath `
+                -Executables @($projectName, "createdump")
         }
         else {
             Write-Host "  tar not found -- falling back to .zip" -ForegroundColor Yellow
+            $script:execBitLost = $true
             $archiveName = "slimcode_desktop_v${version}_${Runtime}.zip"
             $archivePath = Join-Path $distDir $archiveName
             Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $archivePath -Force
@@ -208,10 +277,9 @@ else {
     Invoke-UnitTests
 }
 
-$anyLinux = $false
+$execBitLost = $false
 foreach ($rid in $Runtimes) {
     $targetOs = Get-TargetOS -Rid $rid
-    if ($targetOs -eq "Linux") { $anyLinux = $true }
 
     Write-Host "=== $rid  (TargetOS=$targetOs) ===" -ForegroundColor Magenta
     Invoke-PublishArchive -Runtime $rid -TargetOS $targetOs
@@ -222,9 +290,9 @@ foreach ($a in $artifacts) {
     Write-Host "  $a"
 }
 
-if ($anyLinux) {
+if ($execBitLost) {
     Write-Host ""
-    Write-Host "NOTE: the Linux archives were built on Windows, whose filesystem has no" -ForegroundColor Yellow
-    Write-Host "      executable bit to record. After extracting, run:"                  -ForegroundColor Yellow
+    Write-Host "NOTE: a Linux archive fell back to .zip (no tar found), which carries no" -ForegroundColor Yellow
+    Write-Host "      executable bit. After extracting, run:"                            -ForegroundColor Yellow
     Write-Host "        chmod +x $projectName"                                           -ForegroundColor Yellow
 }

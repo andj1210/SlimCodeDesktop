@@ -32,7 +32,7 @@ public partial class MainWindow
    {
       var dlg = new Window
       {
-         Title = "SlimCode Desktop",
+         Title = AppInfo.Name,
          Width = 360,
          Height = 120,
          WindowStartupLocation = WindowStartupLocation.CenterOwner,

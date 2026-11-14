@@ -24,10 +24,23 @@ public partial class App : Application
             AccentPalette.Apply(this,
                 AccentPalette.Resolve(settings.Accent, settings.AccentColorHex, AppPaths.Profile));
             AppIcons.ApplyToAllWindows(this);
+            SyncAppMenuEntry();
 
             desktop.MainWindow = new MainWindow();
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Brings the OS menu launcher in line with the "Add to application
+    /// menu" setting (Linux only). Cheap and idempotent: files are rewritten
+    /// only when they differ, so this runs on every start -- which also
+    /// repoints the launcher after the install folder has moved.
+    /// </summary>
+    public static void SyncAppMenuEntry()
+    {
+        Core.Platform.SyncAppMenuEntry(
+            AppSettingsStore.Current.Values.AddToAppMenu, AppIcons.LargePngBytes);
     }
 }

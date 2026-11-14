@@ -52,8 +52,9 @@ public partial class MainWindow
             _appSettings.Values,
             // The sidebar rebuild is for the MCP switch, whose "Add MCP…"
             // button should appear the moment it is flipped rather than at
-            // the next restart.
-            (d, v) => { _appSettings.Set(d, v); ApplyAccent(); RebuildSidebar(); },
+            // the next restart. The menu-entry sync, likewise, is for the
+            // Linux launcher switch.
+            (d, v) => { _appSettings.Set(d, v); ApplyAccent(); RebuildSidebar(); App.SyncAppMenuEntry(); },
             BuildStorageSection()),
       });
 

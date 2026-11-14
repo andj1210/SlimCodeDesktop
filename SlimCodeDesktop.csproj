@@ -29,6 +29,38 @@
   </PropertyGroup>
 
   <!--
+    Internal "YOLO" variant: registers the otherwise dormant bash tool, so the
+    model may run arbitrary shell commands, and renames the app to
+    "YOLO Code Desktop". For internal measurements in a throwaway VM only,
+    never shipped.
+
+    Two ways in:
+      - IDE: pick the DebugYolo / ReleaseYolo solution configuration.
+      - CLI: dotnet build -p:Yolo=true  (or -c DebugYolo / -c ReleaseYolo)
+    Gets its own bin/obj folders so switching variants never mixes outputs.
+  -->
+  <PropertyGroup>
+    <Configurations>Debug;Release;DebugYolo;ReleaseYolo</Configurations>
+    <Yolo Condition="'$(Configuration)' == 'DebugYolo' OR '$(Configuration)' == 'ReleaseYolo'">true</Yolo>
+    <!-- "Debug semantics": the SDK keys DEBUG, Optimize and DebugSymbols on
+         the literal name 'Debug', so the YOLO configs restate them below. -->
+    <_IsDebugConfig Condition="'$(Configuration)' == 'Debug' OR '$(Configuration)' == 'DebugYolo'">true</_IsDebugConfig>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'DebugYolo'">
+    <DefineConstants>$(DefineConstants);DEBUG</DefineConstants>
+    <DebugSymbols>true</DebugSymbols>
+    <Optimize>false</Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'ReleaseYolo'">
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Yolo)' == 'true'">
+    <DefineConstants>$(DefineConstants);YOLO</DefineConstants>
+    <BaseOutputPath>bin\yolo\</BaseOutputPath>
+    <IntermediateOutputPath>$(BaseIntermediateOutputPath)yolo\$(Configuration)\</IntermediateOutputPath>
+  </PropertyGroup>
+
+  <!--
     Builds from the dev branch are marked "-dev" in the informational version,
     which AppInfo.Version and the window title show ("0.0.2-dev"). Read
     straight from .git/HEAD, so no git executable is needed. Release builds
@@ -76,8 +108,8 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.5" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.5" />
     <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.1">
-      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
-      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+      <IncludeAssets Condition="'$(_IsDebugConfig)' != 'true'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(_IsDebugConfig)' != 'true'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Markdig" Version="0.41.3" />
     <PackageReference Include="PdfPig" Version="0.1.16" />

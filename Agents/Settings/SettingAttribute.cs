@@ -31,6 +31,13 @@ public sealed class SettingAttribute : Attribute
    /// <summary>Numeric (int) settings: upper bound. int.MinValue = unset.</summary>
    public int Max { get; set; } = int.MinValue;
 
+   /// <summary>
+   /// OS the setting is shown on (an <see cref="OperatingSystem.IsOSPlatform"/>
+   /// name, e.g. "linux"); null = everywhere. Hiding only drops the UI row:
+   /// the value is still persisted, so a shared settings file keeps it.
+   /// </summary>
+   public string? OnlyOn { get; set; }
+
    public SettingAttribute(string label) { Label = label; }
 }
 

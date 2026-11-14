@@ -18,7 +18,9 @@ namespace SlimCodeDesktop.Agents.Native.Tools;
 /// registered (see <see cref="ToolRegistry.CreateFullDefaults"/>) — the model
 /// can no longer run free-form shell commands. The class is kept dormant for
 /// possible re-evaluation; user-driven build/test commands go through
-/// <see cref="ProjectCommandTool"/> instead.
+/// <see cref="ProjectCommandTool"/> instead. The one exception is the internal
+/// YOLO build (<c>dotnet build -p:Yolo=true</c>), which registers it to
+/// measure what the restriction costs.
 /// </summary>
 public sealed class BashTool : ITool
 {

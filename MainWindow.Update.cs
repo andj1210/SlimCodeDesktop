@@ -90,6 +90,13 @@ public partial class MainWindow
          return;
       }
 
+      if (AppInfo.IsYolo)
+      {
+         status.Text      = "YOLO build - no update check.";
+         status.IsVisible = true;
+         return;
+      }
+
       _updateBusy = true;
       button.IsEnabled = false;
 

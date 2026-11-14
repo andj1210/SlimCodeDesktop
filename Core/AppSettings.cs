@@ -85,4 +85,17 @@ public sealed class AppSettings
            + "thinking, writing a tool call, waiting on a subagent). Holds still "
            + "when the OS asks for reduced motion.")]
    public bool ShowSlimmy { get; set; } = false;
+
+   /// <summary>
+   /// On by default: without it the Linux tarball has no menu entry and the
+   /// dock shows a generic icon. Off removes the launcher again (only one the
+   /// app wrote itself). See <see cref="DesktopEntry"/>.
+   /// </summary>
+   [Setting("Add to application menu", OnlyOn = "linux",
+      Help = "Keeps a SlimCode launcher with its icon in your application menu, "
+           + "so it can be found and pinned to the dock, and points it at this "
+           + "copy of SlimCode on each start. Only your own user account is "
+           + "affected; no admin rights needed. Turning it off removes the entry. "
+           + "Applies to the default profile only.")]
+   public bool AddToAppMenu { get; set; } = true;
 }

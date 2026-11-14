@@ -115,6 +115,10 @@ public partial class NativeAgentView : UserControl
                                      RoutingStrategies.Tunnel,
                                      handledEventsToo: true);
 
+      // Steering queue: changes come from the UI (queue / edit / remove) and
+      // from the loop thread (the loop taking it), so always marshal.
+      _steeringQueue.Changed += () => UiPost(_RefreshQueuedPanel);
+
       _RefreshModeUi();
    }
 
@@ -219,7 +223,8 @@ public partial class NativeAgentView : UserControl
    /// The host treats that as "the user is busy with this session" and keeps
    /// a click in the session picker from rebinding the tab underneath them.
    /// </summary>
-   public bool HasDraftInput => !string.IsNullOrWhiteSpace(TxtInput.Text) || Attachments.Count > 0;
+   public bool HasDraftInput => !string.IsNullOrWhiteSpace(TxtInput.Text) || Attachments.Count > 0
+                                || _steeringQueue.Count > 0;
 
    /// <summary>
    /// Host nudge for tab switching: the view refreshes model combo / status
@@ -268,6 +273,9 @@ public partial class NativeAgentView : UserControl
       _scrollLatch.Arm();
       TaskPanel?.Clear();
       Attachments.Clear();
+      // Queued messages belong to the run being dropped. HasDraftInput keeps
+      // the session picker from getting here by accident while any exist.
+      _steeringQueue.TakeAll();
       _HideImagePreview();
       _selectedMode = AgentMode.Plan;
       _appliedMode  = AgentMode.Plan;
@@ -293,6 +301,13 @@ public partial class NativeAgentView : UserControl
 
    private async void BtnSend_Click(object? sender, RoutedEventArgs e)
    {
+      // A run in flight: Send steers it instead of being refused. The loop
+      // picks the message up at its next safe point (NativeAgentView.Queue.cs).
+      if (_running && _loop != null)
+      {
+         _QueueFromComposer();
+         return;
+      }
       if (_running || _mcpConnecting || _agent == null || _store == null) return;
 
       var s = _agent.Settings;
@@ -394,17 +409,23 @@ public partial class NativeAgentView : UserControl
       // rather than leaving a link that answers with an error.
       _RefreshBranchAffordances();
       _cts = new CancellationTokenSource();
-      BtnSend.IsEnabled = false;
+      _lastRunFailed = false;
+      // Send stays live during the run: it queues (see _QueueFromComposer).
+      BtnSend.Content = "Queue";
+      ToolTip.SetTip(BtnSend, "Queue this message: the agent reads it after the current " +
+                              "tool call(s) finish, without cancelling the turn.");
       BtnCancel.IsEnabled = true;
       if (StatusSplitter != null) StatusSplitter.IsWorking = true;
       RunningChanged?.Invoke(true);
 
+      bool stopped = false;
       try
       {
          await drive(_cts.Token);
       }
       catch (Exception ex)
       {
+         _lastRunFailed = true;
          AppendError(ex.Message);
       }
       finally
@@ -418,9 +439,11 @@ public partial class NativeAgentView : UserControl
          StopFlushTimer();
 
          _running = false;
+         stopped = _lastRunFailed || (_cts?.IsCancellationRequested ?? false);
          _cts?.Dispose();
          _cts = null;
-         BtnSend.IsEnabled = true;
+         BtnSend.Content = "Send";
+         ToolTip.SetTip(BtnSend, null);
          BtnCancel.IsEnabled = false;
          if (StatusSplitter != null) StatusSplitter.IsWorking = false;
          RunningChanged?.Invoke(false);
@@ -430,6 +453,10 @@ public partial class NativeAgentView : UserControl
          // cleared: an uncommitted tail bubble is only branchable while idle.
          _RefreshBranchAffordances();
       }
+
+      // Messages queued too late for the run's last safe point: start the
+      // next run with them, or hand them back after a cancel / error.
+      await _AfterRunQueue(stopped);
    }
 
    /// <summary>
@@ -556,6 +583,10 @@ public partial class NativeAgentView : UserControl
       loop.CacheKey = Guid.NewGuid().ToString("N");
 
       _ConfigureReasoning(loop, prov, _selModel);
+
+      // Only the session's own loop is steerable; subagent loops are built
+      // elsewhere and never get a queue.
+      loop.SteeringQueue = _steeringQueue;
 
       _loopModelId  = _selModel;
       _loopProvider = _selProvider;

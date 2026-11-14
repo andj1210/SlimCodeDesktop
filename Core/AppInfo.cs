@@ -15,7 +15,35 @@ namespace SlimCodeDesktop.Core;
 public static class AppInfo
 {
    /// <summary>Product name shown in the title bar / about surfaces.</summary>
+#if YOLO
+   public const string Name = "YOLO Code Desktop";
+#else
    public const string Name = "SlimCode Desktop";
+#endif
+
+   /// <summary>
+   /// Linux desktop identity: X11 WM_CLASS, launcher file name and icon name
+   /// in one (see <see cref="DesktopEntry"/>). Distinct per variant so the
+   /// YOLO build never takes over the regular launcher.
+   /// </summary>
+#if YOLO
+   public const string DesktopId = "yolocode-desktop";
+#else
+   public const string DesktopId = "slimcode-desktop";
+#endif
+
+   /// <summary>
+   /// True for the internal YOLO variant (built with -p:Yolo=true), which
+   /// gives the model a free-form bash tool. Never self-updates: a release
+   /// package would silently turn it back into the restricted build.
+   /// </summary>
+   // A property, not a const: a const makes the code after an IsYolo guard
+   // "unreachable" (CS0162) in one of the two variants.
+#if YOLO
+   public static bool IsYolo => true;
+#else
+   public static bool IsYolo => false;
+#endif
 
    /// <summary>Primary author / copyright holder.</summary>
    public const string Author = "Andreas Jung";

@@ -38,6 +38,12 @@ class Program
            {
               RenderingMode = [Win32RenderingMode.Software]
            })
+           // Must equal the launcher's StartupWMClass / file name, or GNOME
+           // cannot pair the window with it (generic icon in dock and top bar).
+           .With(new X11PlatformOptions
+           {
+              WmClass = AppInfo.DesktopId
+           })
 #if DEBUG
            .WithDeveloperTools()
 #endif

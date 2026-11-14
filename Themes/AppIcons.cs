@@ -31,6 +31,15 @@ public static class AppIcons
    /// <summary>32 px simplified glyph, drawn at 16 px in the title bar.</summary>
    public static Bitmap Small => s_small ??= new Bitmap(_Open("slimcode-small-32.png"));
 
+   /// <summary>The 256 px PNG as file bytes, for the Linux launcher icon.</summary>
+   public static byte[] LargePngBytes()
+   {
+      using var src = _Open("slimcode-256.png");
+      using var ms  = new System.IO.MemoryStream();
+      src.CopyTo(ms);
+      return ms.ToArray();
+   }
+
    /// <summary>
    /// Gives every window -- main window and all dialogs -- the app icon
    /// without each one having to set it.

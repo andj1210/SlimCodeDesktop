@@ -276,6 +276,22 @@ public partial class NativeAgentView
       loop.Error += msg =>
          UiPost(() => AppendError(msg));
 
+      // A queued message the loop just took into history: render it as the
+      // user bubble it now is, at the point the model will read it. Stamped
+      // with the applied mode — a mode flip made during the run is still
+      // pending and only commits when a run starts.
+      loop.UserMessageInjected += msg =>
+         UiPost(() => AppendUserBubble(msg.Content.Trim(), _appliedMode, msg.Images));
+
+      loop.TurnCompleted += finish =>
+      {
+         // Recorded here, on the loop thread, rather than in the post below:
+         // _RunTurn reads it as soon as the run's task completes, which need
+         // not be after posted UI work has drained.
+         if (finish == FinishReason.Error)
+            _lastRunFailed = true;
+      };
+
       loop.TurnCompleted += _ =>
          UiPost(() =>
          {

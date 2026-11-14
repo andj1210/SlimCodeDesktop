@@ -73,6 +73,11 @@ public sealed class ToolRegistry
       r.Register(new MoveFileTool());
       r.Register(new CopyFileTool());
       r.Register(new DeleteFileTool());
+#if YOLO
+      // Internal YOLO build only (see the .csproj): free-form shell access,
+      // to measure what the restriction costs. Never in a release build.
+      r.Register(new BashTool());
+#endif
       return r;
    }
 

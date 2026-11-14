@@ -173,6 +173,41 @@ public sealed class NativeAgentSettings : ISettingsMigration
       "  move_file, delete_file           - move/rename or delete files and directories\n" +
       "  copy_file                        - copy files and directories\n";
 
+   // The "no shell" statements, kept as separate constants so the YOLO build
+   // can swap exactly these for its bash wording (see _ApplyYoloShell). The
+   // swap also hits a persisted prompt, as long as the user left the
+   // paragraph untouched.
+   private const string PROMPT_NO_SHELL =
+      "There is NO general shell access. You cannot run arbitrary commands. If the " +
+      "project has a build or test command configured, a 'build' and/or 'test' tool " +
+      "is offered (see below); call it (no arguments) to verify your changes. If no " +
+      "such tool is present, that command isn't configured — don't ask to run shell " +
+      "commands, just make the edits and describe how the user can verify them.\n";
+
+   private const string PROMPT_NO_SHELL_MCP =
+      "There is NO general shell access, NO build or test tool and NO subagent tool in " +
+      "this session.";
+
+   private const string PROMPT_NO_SHELL_SUBAGENT =
+      "There is NO general shell access. ";
+
+#if YOLO
+   private const string PROMPT_YOLO_SHELL =
+      "You have a 'bash' tool that runs arbitrary shell commands with the project folder " +
+      "as working directory. Use it to build, test, run and inspect things whenever that " +
+      "is the fastest way to verify your work. If the project has a build or test command " +
+      "configured, a 'build' and/or 'test' tool is offered as well (see below). Every bash " +
+      "call goes through the permission gate like a write; in PLAN mode each one prompts.\n";
+
+   private const string PROMPT_YOLO_SHELL_MCP =
+      "There is NO build or test tool and NO subagent tool in this session, but a 'bash' " +
+      "tool runs arbitrary shell commands with the project folder as working directory.";
+
+   private const string PROMPT_YOLO_SHELL_SUBAGENT =
+      "You have a 'bash' tool that runs arbitrary shell commands in the project folder; " +
+      "use it to build and test your changes. ";
+#endif
+
    private const string PROMPT_ASK_BEFORE_ACTING =
       "When the user asks a question, gather enough context with the inspection tools " +
       "before answering - don't guess about file contents. When the user asks for a " +
@@ -204,11 +239,7 @@ public sealed class NativeAgentSettings : ISettingsMigration
       "  start_read_subagent              - delegate a self-contained read-only research task\n" +
       "  start_write_subagent             - delegate a self-contained task that may edit files\n" +
       "\n" +
-      "There is NO general shell access. You cannot run arbitrary commands. If the " +
-      "project has a build or test command configured, a 'build' and/or 'test' tool " +
-      "is offered (see below); call it (no arguments) to verify your changes. If no " +
-      "such tool is present, that command isn't configured — don't ask to run shell " +
-      "commands, just make the edits and describe how the user can verify them.\n" +
+      PROMPT_NO_SHELL +
       "\n" +
       "Every tool call is gated by an interactive permission prompt the first time it " +
       "runs in a new context; read tools are typically pre-approved, writes and build/" +
@@ -263,8 +294,8 @@ public sealed class NativeAgentSettings : ISettingsMigration
       PROMPT_FILE_TOOLS +
       "  set_tasks                        - maintain the pinned task checklist\n" +
       "\n" +
-      "There is NO general shell access, NO build or test tool and NO subagent tool in " +
-      "this session. Do not call tools that are not in this request's tools array; if a " +
+      PROMPT_NO_SHELL_MCP +
+      " Do not call tools that are not in this request's tools array; if a " +
       "job needs one of those, say so instead of guessing a tool name. An MCP server's " +
       "tools may reach further than the built-in ones (for example run code inside " +
       "another application); use them as their descriptions say.\n" +
@@ -319,7 +350,8 @@ public sealed class NativeAgentSettings : ISettingsMigration
                    "  move_file, delete_file           - move/rename or delete files\n" +
                    "  copy_file                        - copy files and directories\n" +
                    "\n" +
-                   "There is NO general shell access. You cannot ask questions — work with " +
+                   PROMPT_NO_SHELL_SUBAGENT +
+                   "You cannot ask questions — work with " +
                    "exactly the task you were given; if it turns out to be underspecified, " +
                    "stop and say so in your report rather than guessing at the intent.\n" +
                    "\n" +
@@ -365,7 +397,21 @@ public sealed class NativeAgentSettings : ISettingsMigration
                 "as <div>, <p>, <br> or <table>, they show up as literal source. Use the " +
                 "Markdown equivalent instead.");
 
-      return sb.ToString();
+      return _ApplyYoloShell(sb.ToString());
+   }
+
+   // Internal YOLO build: the bash tool is registered (ToolRegistry), so the
+   // prompt must stop claiming there is no shell. Identity everywhere else.
+   private static string _ApplyYoloShell(string prompt)
+   {
+#if YOLO
+      return prompt
+         .Replace(PROMPT_NO_SHELL,          PROMPT_YOLO_SHELL)
+         .Replace(PROMPT_NO_SHELL_MCP,      PROMPT_YOLO_SHELL_MCP)
+         .Replace(PROMPT_NO_SHELL_SUBAGENT, PROMPT_YOLO_SHELL_SUBAGENT);
+#else
+      return prompt;
+#endif
    }
 
    // Build/test advertisement for a write subagent — same wording as the
@@ -425,6 +471,8 @@ public sealed class NativeAgentSettings : ISettingsMigration
       bool isMcp = cfg != null && cfg.Kind == Core.ProjectKind.Mcp;
       if (isMcp && basePrompt == DEFAULT_SYSTEM_PROMPT)
          basePrompt = MCP_SYSTEM_PROMPT;
+
+      basePrompt = _ApplyYoloShell(basePrompt);
 
       var sb = new System.Text.StringBuilder();
       if (!string.IsNullOrEmpty(basePrompt))

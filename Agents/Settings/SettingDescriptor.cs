@@ -68,6 +68,7 @@ public static class SettingsReflector
       {
          var attr = p.GetCustomAttribute<SettingAttribute>();
          if (attr == null) continue;
+         if (attr.OnlyOn != null && !OperatingSystem.IsOSPlatform(attr.OnlyOn)) continue;
 
          IReadOnlyList<SettingChoice>? choices = null;
          if (p.PropertyType.IsEnum)

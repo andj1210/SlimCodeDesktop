@@ -40,10 +40,12 @@ editing `Platform/`, rather than finding out at release time.
 ```
 
 Artifacts land in `dist\` as `slimcode_desktop_v{version}_{rid}.{zip|tar.gz}`.
-Linux builds are packaged as `.tar.gz`. Because they're produced on Windows,
-whose filesystem has no executable bit to record, a locally built binary needs a
-`chmod +x SlimCodeDesktop` after extraction. The script prints this reminder.
-Archives from a GitHub release already have the bit set (see below).
+Linux builds are packaged as `.tar.gz`. Windows' filesystem has no executable
+bit, so the script doesn't let tar read modes from disk: it hands bsdtar an
+mtree manifest that marks `SlimCodeDesktop` (and `createdump`) 0755, everything
+else 0644, all owned by root. The archive extracts ready to run. Only if no
+`tar` is found does it fall back to a `.zip`, and then it prints a
+`chmod +x SlimCodeDesktop` reminder.
 
 ## Releasing
 
@@ -65,7 +67,8 @@ Day-to-day work happens on `dev`; `main` always points at the latest release.
    lacks (merge `main` into `dev` once, then rerun).
 3. A Windows runner executes `publish.ps1` (Windows tests + both archives); an
    Ubuntu runner runs the Linux tests in parallel. Both must pass.
-4. The Linux tarball is repacked on Ubuntu with `chmod +x SlimCodeDesktop`.
+4. The Linux tarball is repacked on Ubuntu with `chmod +x SlimCodeDesktop`
+   (a safety net; `publish.ps1` already sets the bit).
 5. `main` is fast-forwarded to the released `dev` commit -- no merge commit,
    and never to a commit whose build failed.
 6. The release `v{version}` is created on that commit with both archives plus
