@@ -179,8 +179,11 @@ public partial class MainWindow
                });
                return;
             }
+            _NoteSessionTitles(result);
             foreach (var e in SessionLineage.Arrange(result))
                SidebarPanel.Children.Add(_BuildSidebarSessionRow(agent, path, e.Session, e.Depth));
+            // The labels just learned may be ones the strip was guessing at.
+            RebuildTabStrip();
          });
       });
    }
@@ -189,7 +192,8 @@ public partial class MainWindow
    {
       var row = new Border
       {
-         Padding    = new Thickness(10, 6, 8, 6),
+         // Lines up with the session rows' captions, past their status column.
+         Padding    = new Thickness(ACTIVITY_GUTTER, 6, 8, 6),
          Background = Brushes.Transparent,
          Cursor     = new Cursor(StandardCursorType.Hand),
       };
@@ -221,14 +225,16 @@ public partial class MainWindow
    /// </param>
    private Control _BuildSidebarSessionRow(Agent agent, string projectPath, AgentSession session, int depth = 0)
    {
-      // The row for the session currently open in a tab reads as active, the
-      // same way the project list marks a project with a live workspace.
-      bool isOpen = string.Equals(_FindTab(projectPath)?.Session?.CurrentSessionId,
-                                  session.Id, StringComparison.Ordinal);
+      // The row for a session currently open in a tab reads as active, the
+      // same way the project list marks a project with a live workspace. A
+      // detached session is not "open" - its status glyph speaks for it.
+      var liveTab = _FindTabForSession(projectPath, session.Id);
+      bool isOpen = liveTab != null && _nativeTabs.Contains(liveTab);
 
       var row = new Border
       {
-         Padding    = new Thickness(10 + depth * 12, 5, 8, 5),
+         // No left padding: the status column starts at the row's edge.
+         Padding    = new Thickness(0, 5, 8, 5),
          Background = Brushes.Transparent,
          Cursor     = new Cursor(StandardCursorType.Hand),
       };
@@ -253,10 +259,20 @@ public partial class MainWindow
          FontSize   = 10,
       };
 
-      var stack = new StackPanel();
+      // Fork indentation goes on the text only, so the glyph column stays put.
+      var stack = new StackPanel { Margin = new Thickness(depth * 12, 0, 0, 0) };
       stack.Children.Add(title);
       stack.Children.Add(sub);
-      row.Child = stack;
+
+      var glyph = _NewActivityGlyph(_sidebarGlyphs, projectPath, session.Id, collapse: false);
+      _PlaceTipOutsideSidebar(glyph);
+
+      var cells = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+      Grid.SetColumn(glyph, 0);
+      Grid.SetColumn(stack, 1);
+      cells.Children.Add(glyph);
+      cells.Children.Add(stack);
+      row.Child = cells;
 
       if (!string.IsNullOrWhiteSpace(session.PreviewText))
       {

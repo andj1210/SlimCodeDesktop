@@ -62,7 +62,10 @@ public sealed class PermissionAuditLog
          if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
          var line = JsonSerializer.Serialize(rec, s_jsonOpts);
-         File.AppendAllText(_filePath, line + "\n", Encoding.UTF8);
+         // Several sessions of one project log into the same file, each
+         // through its own gate.
+         lock (s_fileLock)
+            File.AppendAllText(_filePath, line + "\n", Encoding.UTF8);
       }
       catch
       {
@@ -121,46 +124,59 @@ public sealed class PermissionAuditLog
       if (!File.Exists(filePath)) return 0;
       try
       {
-         var entries = Read(filePath);
-         var kept    = new List<AuditEntry>(entries.Count);
-         foreach (var e in entries)
-            if (keep(e)) kept.Add(e);
-
-         var removed = entries.Count - kept.Count;
-         if (removed <= 0) return 0;
-
-         // Write to a sibling temp file then atomic-replace, so a crash mid-
-         // rewrite can't leave the log half-truncated.
-         var tmp = filePath + ".tmp";
-         using (var sw = new StreamWriter(tmp, append: false, Encoding.UTF8))
-         {
-            foreach (var e in kept)
-            {
-               var rec = new AuditRecord
-               {
-                  Timestamp   = e.Timestamp,
-                  SessionId   = e.SessionId,
-                  Tool        = e.Tool,
-                  Decision    = e.Decision,
-                  Scope       = e.Scope,
-                  Reason      = e.Reason,
-                  ArgsPreview = e.ArgsPreview,
-               };
-               sw.WriteLine(JsonSerializer.Serialize(rec, s_jsonOpts));
-            }
-         }
-         File.Move(tmp, filePath, overwrite: true);
-         return removed;
+         // Held across read + rewrite: an entry appended in between would be
+         // dropped by the replace.
+         lock (s_fileLock)
+            return _PruneLocked(filePath, keep);
       }
       catch { return -1; }
    }
+
+   private static int _PruneLocked(string filePath, System.Func<AuditEntry, bool> keep)
+   {
+      var entries = Read(filePath);
+      var kept    = new List<AuditEntry>(entries.Count);
+      foreach (var e in entries)
+         if (keep(e)) kept.Add(e);
+
+      var removed = entries.Count - kept.Count;
+      if (removed <= 0) return 0;
+
+      // Write to a sibling temp file then atomic-replace, so a crash mid-
+      // rewrite can't leave the log half-truncated.
+      var tmp = filePath + ".tmp";
+      using (var sw = new StreamWriter(tmp, append: false, Encoding.UTF8))
+      {
+         foreach (var e in kept)
+         {
+            var rec = new AuditRecord
+            {
+               Timestamp   = e.Timestamp,
+               SessionId   = e.SessionId,
+               Tool        = e.Tool,
+               Decision    = e.Decision,
+               Scope       = e.Scope,
+               Reason      = e.Reason,
+               ArgsPreview = e.ArgsPreview,
+            };
+            sw.WriteLine(JsonSerializer.Serialize(rec, s_jsonOpts));
+         }
+      }
+      File.Move(tmp, filePath, overwrite: true);
+      return removed;
+   }
+
+   // One lock for all audit files: writes are rare and tiny, and a lock per
+   // path would buy nothing but a table to maintain.
+   private static readonly object s_fileLock = new();
 
    /// <summary>Truncate the log to zero bytes. Returns true if the file was reachable.</summary>
    public static bool Clear(string filePath)
    {
       try
       {
-         if (File.Exists(filePath)) File.WriteAllText(filePath, "");
+         lock (s_fileLock)
+            if (File.Exists(filePath)) File.WriteAllText(filePath, "");
          return true;
       }
       catch { return false; }

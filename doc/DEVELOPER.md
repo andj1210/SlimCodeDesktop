@@ -19,7 +19,7 @@ A desktop GUI host for **SlimCode Agent**, an in-process LLM coding agent that t
 | `Program.cs` | Avalonia bootstrap; forces software rendering (zero-VRAM) |
 | `App.axaml` | Global Button style; `ScrollViewer.AllowAutoHide=False` (no scrollbar auto-hide anywhere) |
 | `MainWindow.axaml(.cs)` | Sidebar + header + view switcher. **F11 toggles `WindowState.FullScreen`** |
-| `MainWindow.Tabs.cs` | Session / subagent tab management |
+| `MainWindow.Tabs.cs` | Session / subagent tab management. Tabs are keyed by **session**, not project: `_FindTabForSession` guards against opening one transcript twice, `_FindReusableTab` picks the project's idle tab for a click in a picker. Strip "x" on a busy session **detaches** it (`_detachedTabs`: out of the strip, view + loop alive; `_ReattachTab`, `BtnBackground`); the view's Close button ends it. `SessionActivity` (None/Unseen/Working/Prompt) drives the tab badge and the picker glyphs, which are updated in place via `_RefreshActivityGlyphs` |
 | `MainWindow.Sidebar.cs` | Sidebar drill-down into one project's sessions |
 | `Core/AgentSettingsStore.cs` | Per-agent settings JSON; calls `ISettingsMigration.Migrate` on POCOs that implement it |
 | `Platform/Platform.*.cs` | Per-OS surface (`static class Platform`, namespace `SlimCodeDesktop.Core`). `$(TargetOS)` picks exactly one `Platform.<OS>.cs`; `Platform.Shared.cs` always compiles and holds the contract. Inactive file is unchecked by the compiler — `dotnet build -p:TargetOS=Linux` |
@@ -86,6 +86,8 @@ A desktop GUI host for **SlimCode Agent**, an in-process LLM coding agent that t
 | `ReadPdfTool` / `../PdfPages.cs` | Modes `info`, `search`, `text`, `view`; pages are always 1-based physical (`PdfPageSpec`), printed labels are display only (`PdfPageLabels`, decoded from the raw `/PageLabels` tree). Text, outline and metadata come from PdfPig (managed); page sizes and rendering from PDFtoImage (native PDFium, always entered under `s_pdfiumLock`). The two parse independently, so each mode reports its own failure. Crops are in points from the displayed top-left and re-rendered with `DpiRelativeToBounds` (without it `Bounds` stretches over a full-page bitmap). |
 | `WriteFileTool` / `EditFileTool` | Atomic write. |
 | `BashTool` | `cmd.exe /c …`. **Not** path-sandboxed (gated only by permission category). |
+| `ContextUsageTool.cs` | `context_usage`, no arguments. Reports `AgentLoop.GetContextUsage()` (last provider-reported prompt + completion, plus a character estimate for what was appended since) against the catalog's `ContextWindow`. One instance per loop, built with a probe closing over it; subagent loops get their own. Always registered. |
+| `StartNewSessionTool.cs` / `MarkLongHorizonTool.cs` | Long-horizon tools, registered only while `AppSettings.AllowLongHorizon` is on and only for a session's own loop. See "Long-horizon sessions" below. |
 | `SetTasksTool.cs` | **New**. Replaces the markdown-fenced ```tasks``` convention. Full-replace semantics: model sends the complete list each call; arguments are `[{text, status}]` with status enum `pending|in_progress|completed|cancelled`. Category=Read so the gate auto-allows. Constructor takes an `Action<IReadOnlyList<TaskItem>>` callback closing over `TaskListPanel.SetTasks`. Magenta in `ToolCallCard.ToolNameBrush`. |
 
 **`Agents/Native/Mcp/`** — MCP client (hand-rolled; no NuGet dependency)
@@ -122,7 +124,7 @@ A desktop GUI host for **SlimCode Agent**, an in-process LLM coding agent that t
 **`Views/`** UI
 | File | Role |
 |---|---|
-| `NativeAgentView.axaml(.cs)` | The chat pane. State: _loop, _gate, _transcriptStore, _sessionId, _appliedMode/_selectedMode, _autoScrollLatched, _sessionSystemPrompt, _userBubbles. Exposes `SessionClosedByUser` event (raised from BtnClose_Click only, not from internal Reset()) so MainWindow can clear `_activeProjectPath`. |
+| `NativeAgentView.axaml(.cs)` | The chat pane. State: _loop, _gate, _transcriptStore, _sessionId, _appliedMode/_selectedMode, _autoScrollLatched, _sessionSystemPrompt, _userBubbles. Exposes `SessionClosedByUser` event (raised from BtnClose_Click only, not from internal Reset()) so MainWindow can clear `_activeProjectPath`. `SessionChanged` fires whenever the view starts holding another session id (first send, resume, fork) — the host's tab lookup depends on it. |
 | `Native/AssistantBubble.cs` | Full-width minus 30px right gutter (no MaxWidth). Hosts collapsible "Thinking (Nk…)" section above MarkdownView body. Reasoning rendered as Markdown with `TextForeground = TextMuted`. `FinalizeReasoning(int? tokens)` locks the label (tokens if reported, char count otherwise). Double-click reasoning body → collapse. Footer bar: "copy" (raw Markdown to clipboard), "source" (swaps the rendered view for one `SelectableTextBlock` of raw Markdown — fully cross-line selectable), "regenerate". |
 | `Native/UserBubble.cs` | `(text, mode, onRevert)` ctor. Mode-tinted background: Implement = AccentDark blue, Plan = ochre `#5C4A2E`. Always shows a corner badge: `PLAN` (amber `#C8A050` = `PlanAccent`) or `IMPLEMENT` (Accent blue). Revert `↶` button at left edge. `PlanBubbleBackground` / `PlanAccent` are `internal static` so the mode pills can reuse them. |
 | `Native/ToolCallCard.cs` | Collapsible card. Per-tool color via `internal static ToolNameBrush`: read=green, glob/grep=cyan, write/edit=yellow, bash=red, set_tasks=magenta. Body has 20px right+bottom inset padding inside the ScrollViewer so scrollbars don't clip text. Double-click body → collapse. |
@@ -172,6 +174,16 @@ A desktop GUI host for **SlimCode Agent**, an in-process LLM coding agent that t
 - Full-replace semantics. Tool body parses args, invokes a per-session callback that calls `TaskPanel.SetTasks(items)`. ToolCallCard for the call still appears in the transcript (auditable, consistent with other tools).
 - Replay walks history backwards for the last `set_tasks` call, parses its `ArgumentsJson`, repopulates the panel (the tool body isn't re-invoked).
 - Panel is a `DockPanel.Dock="Top"` sibling of the transcript ScrollViewer — pinned, scrolls independently from chat. Easy to relocate later.
+
+### Long-horizon sessions (`NativeAgentView.LongHorizon.cs`)
+
+- Gate: `AppSettings.AllowLongHorizon` (off by default). Read when the tool registry is built and again when a tool body runs.
+- **Handoff:** `start_new_session(message, title?)` only records a `HandoffRequest` (loop thread) and returns a result with `ToolResult.EndsTurn`. The loop finishes the current block of tool calls and returns with `FinishReason.Stop` instead of making another request, so history stays well-formed and a later user message continues the session. `_RunTurn` then calls `_AfterRunLongHorizon`, which carries the request out on the UI thread: `Reset()` + `_SendTurn(message, origin)`. Not started after a cancel or a failed run.
+- **The continuation takes over the view** (same tab, works detached). `SessionOrigin` travels through `_SendTurn` into `EnsureNewSession`, which writes the lineage into the meta record (`parentSessionId`, `forkKind` = `handoff` / `depleted`), the inherited title (`Name (part N)`), the parent's session grants (`perm` records + gate seed) and the long-horizon mark. Mode, model and reasoning level carry over.
+- **Mark:** `mark_long_horizon(goal, enabled?)` sets `_longHorizon` / `_longHorizonGoal` and appends a `longHorizon` record (last one wins; restored by resume, carried by forks).
+- **Automatic continuation:** after a run that was not cancelled, a marked session is checked with `ContextOverflow.Hit(finish, lastError, usedTokens, window)`: an error whose text reads like a size rejection, an unrecognized `HTTP ...` rejection at >= 90 % fill, or a `length` finish at >= 90 % fill. The host then writes the first message itself: goal, `SessionExcerpt.LastTaskList`, and `SessionExcerpt.Build` (head + tail of the log, each `PART_WINDOW_SHARE` = 10 % of the window, messages clipped to `ENTRY_MAX_CHARS`).
+- **Runaway guards:** a continuation must do `MIN_TURNS_BEFORE_HANDOFF` assistant turns before it may hand off again; a session that overflows within `MIN_TURNS_BEFORE_AUTO_CONTINUE` turns is not continued.
+- Messages still queued for the ended session go back into the composer.
 
 ### Autoscroll latch + status splitter
 
@@ -234,6 +246,7 @@ JSONL records:
 - `title` — session caption. Appended (never patched into `meta`, which would
   need a file rewrite); the **last** such record wins, blank clears it.
   Written by `TranscriptStore.AppendTitle` / `NativeAgent.RenameSession`.
+- `longHorizon` — long-horizon mark: `longHorizon` (true sets, false clears) and `goal`. Last one wins.
 - `msg` — role, content, toolCalls, toolCallId, reasoningContent, reasoningTokens, promptTokens, completionTokens, isError.
 
 ---
@@ -267,6 +280,8 @@ JSONL records:
 
 | You want to … | Look at |
 |---|---|
+| Change when a long-horizon session is continued automatically | `ContextOverflow.Hit` (detection), `NativeAgentView._BuildDepletionHandoff` (the message), `SessionExcerpt` (head/tail sizes) |
+| End a run from a tool | Return a `ToolResult` with `EndsTurn = true` |
 | Add a new native tool | New `*Tool.cs` under `Agents/Native/Tools/`, implement `ITool`, register in `ToolRegistry.CreateFullDefaults` (or per-session in `BuildLoop` if it needs a UI callback). Custom `ArgsPreview` if args are large |
 | Make a project use MCP tools instead of the built-in ones | Project setup → Project kind = "MCP project", add servers, "Test connection" to pick tools. Stored in `ProjectConfig.Kind` + `ProjectConfig.McpServers` |
 | Debug an MCP server that won't start | "Test connection" in project setup prints the server's stderr. Launch resolution is `Platform.ResolveProcess` |
@@ -375,5 +390,10 @@ allow/ask).
 
 - The session-picker cache is keyed by `(agentId, path)` and dropped when a
   session tab closes.
+- Several sessions of one project can be live at once. What they share:
+  `ProjectPolicyStore` (one locked instance per file), the audit log (appends
+  serialized by a static lock in `PermissionAuditLog`), build/test runs
+  (`ProjectCommandTool` queues them per project root). Each view has its own
+  gate, loop, transcript and MCP connections.
 - Linux `Platform` specifics: `/bin/sh -c`, non-login shell
   (`Platform/Platform.Linux.cs`).

@@ -118,6 +118,12 @@ public partial class NativeAgentView
       // must not die halfway with its report unwritten.
       loop.MaxIterations = kind == SubagentKind.Write ? 400 : 250;
       loop.SubagentLabel = string.IsNullOrWhiteSpace(label) ? "subagent" : label!.Trim();
+      // A subagent fills its own window and has nobody to warn it either.
+      // Registered after the loop exists because the probe closes over it;
+      // the loop reads its registry when a run starts. No handoff from here:
+      // a subagent's way out is its final report.
+      tools.Register(new ContextUsageTool(
+         () => _ProbeContextUsage(loop, model, canHandOff: false)));
       // Own cache partition: the subagent's growing transcript must not
       // share (or scatter) the parent conversation's prompt-cache prefix.
       loop.CacheKey = Guid.NewGuid().ToString("N");

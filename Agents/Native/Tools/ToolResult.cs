@@ -35,6 +35,14 @@ public sealed class ToolResult
    /// <summary>Set by a subagent call: the nested run's token totals.</summary>
    public Llm.SubagentTokens? Subagent { get; init; }
 
+   /// <summary>
+   /// Set by a tool whose successful call is the session's final action
+   /// (start_new_session). The loop still runs the remaining calls of the same
+   /// assistant turn, so every tool_call keeps its result, and then ends the
+   /// run without another LLM request. Ignored on an error result.
+   /// </summary>
+   public bool EndsTurn { get; init; }
+
    public static ToolResult Ok(string content) =>
       new() { IsError = false, Content = content };
 

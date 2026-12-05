@@ -125,13 +125,27 @@ The online application update check in the about page happens only on the user's
 
 ## Features
 
-- **One tab per project session**, with a sidebar of pinned projects. Projects
-  can be grouped into *brackets*. Sessions are saved as they happen and can be
-  resumed later.
+- **One tab per open session**, with a sidebar of pinned projects. A project
+  can have several sessions open at once, and a working agent keeps running in
+  the background when its tab is closed. Projects can be grouped into
+  *brackets*. Sessions are saved as they happen and can be resumed later.
 - **"Project" is an actual concept in this harness** Once you add a folder/project
   you can setup build/test steps, default loaded skills etc.
 - **Revert / fork** at any user turn: go back to an earlier point and try again.
 - **Switch models mid-session** without starting over.
+- **Context check**: the model can ask how full its context window is
+  (`context_usage`) instead of running into the limit blind. Subagents have it
+  too.
+- **Long-horizon tasks** (off by default, **Configuration → Application → Allow
+  long horizon**): when its context runs low, the model can end the session and
+  start a new one (`start_new_session`) with a handoff message it writes on
+  your behalf. The new session takes over the tab; the old one stays in the
+  session list as its parent, and sending it a message revives it. A session
+  the model marked with `mark_long_horizon` is also continued automatically if
+  it hits the context limit before handing over. The new session is then
+  briefed with the recorded goal, the last task list and the beginning and end
+  of the old log. Continuations keep the mode and the "allow for this session"
+  permissions of the session they continue.
 - **Task list**: the model keeps a visible to-do list (`set_tasks`) while it
   works.
 - **Subagents**: the model can hand a self-contained job to a nested agent,

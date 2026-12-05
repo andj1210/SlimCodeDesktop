@@ -18,6 +18,10 @@ namespace SlimCodeDesktop.Views.Native;
 /// intervening assistant message, error, or user turn. The header shows a
 /// rolled-up summary (e.g. "3x read_file, 2x edit_file"); the body holds
 /// the individual cards, each still independently expandable.
+///
+/// With the compact transcript on, the thinking-only assistant turns between
+/// those calls are members too (<see cref="AddThought"/>), in their original
+/// order, so they no longer split the run into separate rows.
 /// </summary>
 public sealed class ToolCallGroupCard : TranscriptItem
 {
@@ -128,6 +132,29 @@ public sealed class ToolCallGroupCard : TranscriptItem
       _UpdateSummary();
    }
 
+   /// <summary>Adopt a thinking-only assistant bubble. As with
+   /// <see cref="AddCard"/>, the caller unparents its View first.</summary>
+   public void AddThought(AssistantBubble bubble)
+   {
+      _thoughts.Add(bubble);
+      bubble.Group = this;
+      _bodyPanel.Children.Add(bubble.View);
+      _UpdateSummary();
+   }
+
+   /// <summary>
+   /// Let go of every member so the host can lay the transcript out again
+   /// (compact toggle). The group is dead afterwards.
+   /// </summary>
+   internal void Release()
+   {
+      foreach (var c in _cards)    c.Group = null;
+      foreach (var t in _thoughts) t.Group = null;
+      _bodyPanel.Children.Clear();
+      _cards.Clear();
+      _thoughts.Clear();
+   }
+
    /// <summary>
    /// A contained card started rendering streamed arguments. The group opens
    /// so the live view is actually visible — a write_file landing as card 4 of
@@ -209,6 +236,14 @@ public sealed class ToolCallGroupCard : TranscriptItem
             FontWeight = FontWeight.Bold,
          });
       }
+      if (_thoughts.Count > 0)
+      {
+         _summary.Inlines.Add(new Run((order.Count > 0 ? " · " : "") + _thoughts.Count + "x thinking")
+         {
+            Foreground = ThemeBrushes.TextMuted,
+            FontStyle  = FontStyle.Italic,
+         });
+      }
    }
 
    // Same ordering as ToolCallCard's color map: bash > write > search > read.
@@ -255,6 +290,7 @@ public sealed class ToolCallGroupCard : TranscriptItem
    private readonly Border                 _body;
    private readonly StackPanel             _bodyPanel;
    private readonly List<ToolCallCard>     _cards = new();
+   private readonly List<AssistantBubble>  _thoughts = new();
    private bool                            _expanded = false;
    private bool                            _autoExpanded;
    private bool                            _userToggled;

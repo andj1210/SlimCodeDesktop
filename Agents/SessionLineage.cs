@@ -109,6 +109,8 @@ public static class SessionLineage
    {
       "revert"     => "reverted",
       "regenerate" => "regenerated",
+      "handoff"    => "continued",
+      "depleted"   => "continued (context ran out)",
       _            => "",
    };
 

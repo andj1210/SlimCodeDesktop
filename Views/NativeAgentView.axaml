@@ -82,14 +82,28 @@
                  timer) unless the "Show Slimmy" app setting is on. -->
             <native:SlimmyAvatar Grid.Column="4" x:Name="Slimmy"
                                  Margin="0,0,6,0"/>
-            <ToggleButton Grid.Column="5" x:Name="TglSystem"
-                          Content="sys"
-                          FontSize="11"
-                          Padding="8,2"
-                          Margin="0,0,8,0"
-                          VerticalAlignment="Center"
-                          ToolTip.Tip="Show system messages (mode changes, injected correction notes the model sees) in the transcript."
-                          Click="TglSystem_Click"/>
+            <!-- Two toggles sharing one column so the header grid keeps its
+                 shape. -->
+            <StackPanel Grid.Column="5"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center">
+               <ToggleButton x:Name="TglCompact"
+                             Content="compact"
+                             FontSize="11"
+                             Padding="8,2"
+                             Margin="0,0,4,0"
+                             VerticalAlignment="Center"
+                             ToolTip.Tip="Compact transcript: fold the thinking between tool calls into the collapsed tool-call group. Applies to all sessions."
+                             Click="TglCompact_Click"/>
+               <ToggleButton x:Name="TglSystem"
+                             Content="sys"
+                             FontSize="11"
+                             Padding="8,2"
+                             Margin="0,0,8,0"
+                             VerticalAlignment="Center"
+                             ToolTip.Tip="Show system messages (mode changes, injected correction notes the model sees) in the transcript."
+                             Click="TglSystem_Click"/>
+            </StackPanel>
             <!-- Session statistics: time per phase on top, token provenance
                  (read vs written) below. Both are SegmentBars built in
                  code-behind; hover either for the figures. -->

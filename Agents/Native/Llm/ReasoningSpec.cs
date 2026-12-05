@@ -45,6 +45,10 @@ public enum ReasoningStyle
    /// <summary>Off plus low / medium / high / xhigh / max. DeepSeek.</summary>
    [SettingChoice("Off, low, medium, high, xhigh, max (DeepSeek style)")]
    EffortLMHXM,
+
+   /// <summary>Off plus low / high / xhigh. Qwen 4.</summary>
+   [SettingChoice("Off, low, high, xhigh (Qwen 4 style)")]
+   EffortLHX,
 }
 
 /// <summary>
@@ -117,6 +121,10 @@ public sealed class ReasoningSpec
       ReasoningLevel.Off,   ReasoningLevel.Low,   ReasoningLevel.Medium,
       ReasoningLevel.High,  ReasoningLevel.XHigh, ReasoningLevel.Max,
    };
+   private static readonly ReasoningLevel[] s_effortLhx =
+   {
+      ReasoningLevel.Off, ReasoningLevel.Low, ReasoningLevel.High, ReasoningLevel.XHigh,
+   };
 
    private ReasoningSpec(ReasoningStyle style,
                          IReadOnlyList<ReasoningLevel> choices,
@@ -147,14 +155,15 @@ public sealed class ReasoningSpec
 
    // DefaultLevel is the template's own default where that is known. It is for
    // Qwen 3.8, whose template reads `reasoning_effort|default('xhigh')`. It is
-   // NOT known for the Muse and DeepSeek families, so those take the middle of
-   // their ladder — a neutral choice, not a measured one.
+   // NOT known for the Muse, DeepSeek and Qwen 4 families, so those take the
+   // middle of their ladder — a neutral choice, not a measured one.
    public static ReasoningSpec For(ReasoningStyle style) => style switch
    {
       ReasoningStyle.OnOff       => new ReasoningSpec(style, s_onOff,       ReasoningLevel.On),
       ReasoningStyle.EffortLMX   => new ReasoningSpec(style, s_effortLmx,   ReasoningLevel.XHigh),
       ReasoningStyle.EffortLMHX  => new ReasoningSpec(style, s_effortLmhx,  ReasoningLevel.Medium),
       ReasoningStyle.EffortLMHXM => new ReasoningSpec(style, s_effortLmhxm, ReasoningLevel.Medium),
+      ReasoningStyle.EffortLHX   => new ReasoningSpec(style, s_effortLhx,   ReasoningLevel.High),
       _                          => new ReasoningSpec(ReasoningStyle.None, s_none, ReasoningLevel.Off),
    };
 

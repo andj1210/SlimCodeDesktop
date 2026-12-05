@@ -75,6 +75,23 @@ public sealed class AppSettings
    public string ProjectSkillFolders { get; set; } = ".ai";
 
    /// <summary>
+   /// Off by default: it lets the model keep itself running past one context
+   /// window without the user sending anything, which is the opposite of the
+   /// harness's human-in-the-loop default. Gates the start_new_session and
+   /// mark_long_horizon tools and the automatic continuation of a marked
+   /// session; read when a session's tool set is built and again when one of
+   /// the tools runs, so switching it off also stops a live session.
+   /// </summary>
+   [Setting("Allow long horizon",
+      Help = "Model can start new sessions. When its context window runs low, the "
+           + "model may hand the remaining work to a fresh session with a message it "
+           + "writes on your behalf; the current session ends and stays resumable. A "
+           + "session the model marked as long-horizon is also continued "
+           + "automatically if it hits the context limit before handing over. "
+           + "Applies to sessions started after the change.")]
+   public bool AllowLongHorizon { get; set; } = false;
+
+   /// <summary>
    /// Off by default: a cartoon in the header is not what everyone wants
    /// from a coding tool. Follows the OS "reduce motion" switch (Windows:
    /// "Animation effects") by freezing every pose on a single frame.
@@ -85,6 +102,18 @@ public sealed class AppSettings
            + "thinking, writing a tool call, waiting on a subagent). Holds still "
            + "when the OS asks for reduced motion.")]
    public bool ShowSlimmy { get; set; } = false;
+
+   /// <summary>
+   /// Off by default: folding the reasoning away changes what a transcript
+   /// looks like, which should be a choice. Also flipped by the "compact"
+   /// toggle in every session header; open sessions regroup immediately.
+   /// </summary>
+   [Setting("Compact transcript",
+      Help = "Folds the thinking between tool calls into the collapsed tool-call "
+           + "group, so a run of think / call / think / call takes one line "
+           + "instead of one per step. Thinking that leads to an answer stays "
+           + "visible. Same switch as the 'compact' toggle in the session header.")]
+   public bool CompactTranscript { get; set; } = false;
 
    /// <summary>
    /// On by default: without it the Linux tarball has no menu entry and the

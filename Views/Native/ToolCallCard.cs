@@ -237,6 +237,10 @@ public sealed class ToolCallCard : TranscriptItem
       "build"     => s_orange,
       "test"      => s_blue,
       "set_tasks" => s_magenta,
+      // Session bookkeeping, like the task list: nothing in the tree changes.
+      "context_usage"     => s_magenta,
+      "start_new_session" => s_magenta,
+      "mark_long_horizon" => s_magenta,
       "use_skill" => s_teal,
       // "start_subagent" is the read tool's former name; still colored so
       // pre-rename transcripts replay unchanged.

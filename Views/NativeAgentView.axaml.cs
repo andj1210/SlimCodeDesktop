@@ -59,6 +59,8 @@ public partial class NativeAgentView : UserControl
    {
       InitializeComponent();
       _BuildStatsBars();
+      _compact = AppSettingsStore.Current.Values.CompactTranscript;
+      TglCompact.IsChecked = _compact;
 
       // TextBox.AcceptsReturn=True swallows Enter for newline insertion via
       // its class handler on the bubbling KeyDown event — by the time a
@@ -186,6 +188,20 @@ public partial class NativeAgentView : UserControl
    public string? CurrentSessionId => _sessionId;
 
    /// <summary>
+   /// The first prompt of the session on screen, or null before one was sent.
+   /// The host labels a tab with it until the pickers know a better name.
+   /// </summary>
+   public string? FirstPromptText => _userBubbles.Count > 0 ? _userBubbles[0].Text : null;
+
+   /// <summary>
+   /// Fires (UI thread) when the view starts holding another stored session:
+   /// the first send of a new one, a resume, a fork. The host keys its tabs
+   /// by <see cref="CurrentSessionId"/>, so it has to hear about every change.
+   /// Not raised when the session is merely dropped (<see cref="Reset"/>).
+   /// </summary>
+   public event Action? SessionChanged;
+
+   /// <summary>
    /// Fires when the user explicitly closes the chat via the Close button.
    /// The host clears any "active project" state so the sidebar reflects
    /// that no session is running. Internal Reset() calls (resume, fork,
@@ -252,6 +268,9 @@ public partial class NativeAgentView : UserControl
       _streamingCards.Clear();
       _currentToolRun.Clear();
       _currentToolGroup = null;
+      _pendingThought   = null;
+      _transcriptItems.Clear();
+      _toolGroups.Clear();
       _userBubbles.Clear();
       _assistantBubbles.Clear();
       _committedAssistantTurns = 0;
@@ -260,6 +279,7 @@ public partial class NativeAgentView : UserControl
       _pendingSkills.Clear();
       _skillCallArgNames.Clear();
       _sessionSystemPrompt = null;
+      _ResetLongHorizon();
 
       // MCP connections belong to the session, not the tab: dropping the
       // session kills the stdio children with it. The next session's first
@@ -328,6 +348,35 @@ public partial class NativeAgentView : UserControl
       if (string.IsNullOrWhiteSpace(query) && images.Count == 0)
          return;
 
+      await _SendTurn(query, images, origin: null, onAccepted: () =>
+      {
+         TxtInput.Text = "";
+         Attachments.Clear();
+      });
+   }
+
+   /// <summary>
+   /// Send one user turn: connect MCP servers if this is the session's first,
+   /// create the session and its loop if there is none yet, apply pending
+   /// skills and a pending mode change, render the user bubble and run.
+   ///
+   /// Shared by the Send button and by a continuation the model (or the host)
+   /// started, whose message does not come from the composer.
+   /// <paramref name="origin"/> describes such a continuation and only matters
+   /// when this call creates the session. <paramref name="onAccepted"/> runs
+   /// once the turn is certain to go out, which is when the composer may be
+   /// emptied; a turn that is abandoned before that leaves it untouched.
+   ///
+   /// Returns false when the turn was abandoned (the MCP connect was
+   /// cancelled or failed).
+   /// </summary>
+   private async Task<bool> _SendTurn(string query, IReadOnlyList<ImagePart> images,
+                                      SessionOrigin? origin, Action? onAccepted)
+   {
+      if (_agent == null) return false;
+      var s    = _agent.Settings;
+      var prov = s.ResolveProvider(_selProvider);
+
       // The user pressed Send: they want to see what happens next. Re-arm
       // the latch regardless of where they were reading before.
       _scrollLatch.Arm();
@@ -341,7 +390,7 @@ public partial class NativeAgentView : UserControl
          await _ConnectMcpAsync();
          // Cancelled during the connect (or the tab was reset under us):
          // don't push a turn into a session that no longer wants one.
-         if (!_mcpReady) return;
+         if (!_mcpReady) return false;
 
          // A RESUMED session already built its loop — at resume time, when no
          // server had answered yet and the registry was necessarily empty.
@@ -358,13 +407,15 @@ public partial class NativeAgentView : UserControl
       // NoticeLine must sit *above* it in render order).
       if (_loop == null)
       {
-         EnsureNewSession();
+         EnsureNewSession(origin);
          // Name the session from this prompt. Fired here — before the turn's
          // request goes out — because the session has no warm prompt cache
          // yet, so this is the one moment where a side call has nothing to
          // evict. Never awaited: the answer is worth a few seconds, the
-         // user's first reply is not.
-         _StartAutoTitle(query, prov);
+         // user's first reply is not. A continuation that brought its own
+         // name (see SessionOrigin.Title) keeps it.
+         if (string.IsNullOrWhiteSpace(origin?.Title))
+            _StartAutoTitle(query, prov);
          _loop = BuildLoop(s);
          SubscribePersistence(_loop);
          // Tool definitions directly behind the system prompt bubble (added
@@ -387,10 +438,10 @@ public partial class NativeAgentView : UserControl
       //   2. send prompt    (user bubble + run)
       _CommitPendingModeChange();
       AppendUserBubble(query.Trim(), _appliedMode, images);
-      TxtInput.Text = "";
-      Attachments.Clear();
+      onAccepted?.Invoke();
 
       await _RunTurn(ct => _loop!.RunAsync(query, images, ct));
+      return true;
    }
 
    /// <summary>
@@ -410,6 +461,8 @@ public partial class NativeAgentView : UserControl
       _RefreshBranchAffordances();
       _cts = new CancellationTokenSource();
       _lastRunFailed = false;
+      _lastRunError  = null;
+      _lastFinish    = FinishReason.None;
       // Send stays live during the run: it queues (see _QueueFromComposer).
       BtnSend.Content = "Queue";
       ToolTip.SetTip(BtnSend, "Queue this message: the agent reads it after the current " +
@@ -418,7 +471,8 @@ public partial class NativeAgentView : UserControl
       if (StatusSplitter != null) StatusSplitter.IsWorking = true;
       RunningChanged?.Invoke(true);
 
-      bool stopped = false;
+      bool stopped   = false;
+      bool cancelled = false;
       try
       {
          await drive(_cts.Token);
@@ -439,7 +493,8 @@ public partial class NativeAgentView : UserControl
          StopFlushTimer();
 
          _running = false;
-         stopped = _lastRunFailed || (_cts?.IsCancellationRequested ?? false);
+         cancelled = _cts?.IsCancellationRequested ?? false;
+         stopped   = _lastRunFailed || cancelled;
          _cts?.Dispose();
          _cts = null;
          BtnSend.Content = "Send";
@@ -453,6 +508,13 @@ public partial class NativeAgentView : UserControl
          // cleared: an uncommitted tail bubble is only branchable while idle.
          _RefreshBranchAffordances();
       }
+
+      // The run ended this session on purpose (start_new_session), or on the
+      // context limit in a session marked long-horizon: the work continues in
+      // a new session, which takes over this view. Nothing of the old session
+      // is left to start a queued run in.
+      if (await _AfterRunLongHorizon(stopped, cancelled))
+         return;
 
       // Messages queued too late for the run's last safe point: start the
       // next run with them, or hand them back after a cancel / error.
@@ -479,10 +541,18 @@ public partial class NativeAgentView : UserControl
       bool isMcp = _IsMcpProject();
       var tools  = isMcp ? ToolRegistry.CreateMcp(_mcpHandles) : ToolRegistry.CreateFullDefaults();
 
+      // Before the context-usage tool, whose low-context advice names
+      // start_new_session only when that tool is really there.
+      bool canHandOff = _RegisterLongHorizonTools(tools);
+
       if (withTaskCallback)
       {
          tools.Register(new SetTasksTool(items =>
             Dispatcher.UIThread.Post(() => TaskPanel.SetTasks(items))));
+         // Reads _loop when it runs, not now: the registry is built before
+         // the loop it is handed to.
+         tools.Register(new ContextUsageTool(
+            () => _ProbeContextUsage(_loop, _selModel, canHandOff)));
       }
 
       if (isMcp)
@@ -919,8 +989,19 @@ public partial class NativeAgentView : UserControl
 
    // Consecutive tool-call run tracking for retroactive grouping.
    private const int GROUP_THRESHOLD = 3;
-   private readonly List<ToolCallCard> _currentToolRun = new();
+   private readonly List<TranscriptItem> _currentToolRun = new();
    private ToolCallGroupCard?          _currentToolGroup;
+
+   // Compact transcript (app setting, mirrored by the header toggle): the
+   // thinking-only turns between tool calls join the run instead of ending
+   // it. _pendingThought is the bubble that may still turn out to be one —
+   // decided when the next tool card arrives. _transcriptItems keeps every
+   // item in logical order and _toolGroups every group built, so flipping
+   // the switch can lay the whole transcript out again.
+   private bool                              _compact;
+   private AssistantBubble?                  _pendingThought;
+   private readonly List<TranscriptItem>     _transcriptItems = new();
+   private readonly List<ToolCallGroupCard>  _toolGroups = new();
 
    // Ordered list of user bubbles in the current transcript. The n-th
    // entry corresponds to the n-th user message in the persisted session;

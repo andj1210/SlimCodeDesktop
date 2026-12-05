@@ -15,6 +15,14 @@ using SlimCodeDesktop.Agents.Native.Tools;
 namespace SlimCodeDesktop.Agents.Native;
 
 /// <summary>
+/// Size of a conversation in tokens, see <see cref="AgentLoop.GetContextUsage"/>.
+/// </summary>
+/// <param name="Tokens">Tokens the history occupies.</param>
+/// <param name="Estimated">True when no provider-reported count was available
+/// and the figure is a character estimate throughout.</param>
+public readonly record struct ContextUsage(int Tokens, bool Estimated);
+
+/// <summary>
 /// One conversation's turn loop: build a request, stream the response,
 /// dispatch any tool calls the model emits, append the results, and
 /// repeat until the model finishes without requesting more tools.
@@ -200,6 +208,35 @@ public sealed class AgentLoop
    /// is what subagent loops use.
    /// </summary>
    public UserMessageQueue? SteeringQueue { get; set; }
+
+   /// <summary>
+   /// How many tokens the conversation occupies right now: the size the
+   /// provider reported for the most recent call (prompt + completion) plus a
+   /// character estimate for whatever was appended since. Without any usage
+   /// report (first call still pending, or a provider that sends none) the
+   /// whole figure is a character estimate.
+   ///
+   /// Reads the history list, so call it from the loop's own thread (a tool
+   /// body) or while no run is in flight.
+   /// </summary>
+   public ContextUsage GetContextUsage()
+   {
+      long pendingChars = 0;
+      for (int i = _history.Count - 1; i >= 0; i--)
+      {
+         var m = _history[i];
+         if (m.Role == ChatRole.Assistant && m.PromptTokens.HasValue)
+         {
+            int reported = m.PromptTokens.Value + (m.CompletionTokens ?? 0);
+            return new ContextUsage(reported + _EstimateTokens(pendingChars), false);
+         }
+         pendingChars += m.Content.Length;
+         if (m.Role == ChatRole.Assistant && m.ToolCalls != null)
+            foreach (var c in m.ToolCalls)
+               pendingChars += c.Name.Length + c.ArgumentsJson.Length;
+      }
+      return new ContextUsage(_EstimateTokens(pendingChars + _toolSpecChars), true);
+   }
 
    // -- events ---------------------------------------------------------------
 
@@ -509,6 +546,7 @@ public sealed class AgentLoop
             // Execute the valid calls in order, append their results. Kept
             // contiguous with the assistant message so each tool_call stays
             // adjacent to its matching tool result (required by the wire shape).
+            bool endsTurn = false;
             if (assistant.ToolCalls != null)
             {
                foreach (var call in assistant.ToolCalls)
@@ -534,6 +572,9 @@ public sealed class AgentLoop
                   // (quoting the raw bytes if they were also malformed JSON).
                   if (coerced)
                      result = WithArgIgnoredWarning(call.Name, rawArgs ?? "", result);
+
+                  if (result.EndsTurn && !result.IsError)
+                     endsTurn = true;
 
                   var toolMsg = new ChatMessage
                   {
@@ -582,6 +623,15 @@ public sealed class AgentLoop
             else if (assistant.ToolCalls == null)
             {
                // ToolCalls finish but nothing actionable — avoid spinning.
+               return;
+            }
+
+            // A tool declared its call the session's final action. The result
+            // block above is complete, so history is well-formed as it stands
+            // and a later user message can still continue from here.
+            if (endsTurn)
+            {
+               finish = FinishReason.Stop;
                return;
             }
          }
@@ -951,7 +1001,15 @@ public sealed class AgentLoop
       var warn = "Warning: the '" + toolName + "' tool takes no arguments; the arguments you sent were ignored.";
       if (!IsValidJsonArgs(rawArgs))
          warn += " They were also not valid JSON (raw received: " + rawArgs + "). Call this tool with no arguments.";
-      return new ToolResult { IsError = result.IsError, Content = warn + "\n\n" + result.Content };
+      return new ToolResult
+      {
+         IsError       = result.IsError,
+         Content       = warn + "\n\n" + result.Content,
+         Images        = result.Images,
+         NestedTimings = result.NestedTimings,
+         Subagent      = result.Subagent,
+         EndsTurn      = result.EndsTurn,
+      };
    }
 
    // True when the tool-call arguments are valid JSON. Empty/whitespace counts

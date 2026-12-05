@@ -21,9 +21,15 @@ namespace SlimCodeDesktop;
 /// SlimCode Agent session, hosted in <c>NativeHost</c>, with a strip of tab
 /// headers above the content area.
 ///
-/// One tab per project: opening a project that already has a tab focuses it
-/// instead of creating a second one — this sidesteps concurrent writers on
-/// the per-project policy files entirely.
+/// A project can have several session tabs, each bound to a different stored
+/// session; a session is never open twice (two views appending to one
+/// transcript file would corrupt it), so every open goes through
+/// <see cref="_FindTabForSession"/> first.
+///
+/// A session whose agent is working survives its tab being closed: the tab
+/// leaves the strip but its view stays alive ("detached", see
+/// <see cref="_DetachTab"/>) and is brought back from the session pickers or
+/// the tab bar's background button.
 /// </summary>
 public partial class MainWindow
 {
@@ -66,68 +72,150 @@ public partial class MainWindow
       /// (subscribed, transcript intact) and can be reopened from the session
       /// tab's context menu; destroyed only when the session closes.</summary>
       public List<NativeTab>  HiddenViewers = new();
+
+      /// <summary>Session tabs: a run ended while the user was looking at
+      /// something else. Cleared when the tab is next shown.</summary>
+      public bool             Unseen;
+
+      /// <summary>Stamp of the last activation; the highest one among a
+      /// project's tabs is the tab the user last worked in.</summary>
+      public int              ActivatedSeq;
    }
 
-   private readonly List<NativeTab> _nativeTabs = new();
-   private NativeTab?               _activeTab;
+   /// <summary>
+   /// What a session is doing, for the status glyphs. Ordered by urgency: the
+   /// roll-up over several sessions is simply the highest value.
+   /// </summary>
+   private enum SessionActivity { None, Unseen, Working, Prompt }
 
-   private NativeTab? _FindTab(string projectPath)
+   // Tabs in the strip, in strip order (session tabs and their viewers).
+   private readonly List<NativeTab> _nativeTabs = new();
+   // Session tabs closed while busy: out of the strip, view still alive.
+   private readonly List<NativeTab> _detachedTabs = new();
+   private NativeTab?               _activeTab;
+   private int                      _activationSeq;
+
+   // -- lookup ------------------------------------------------------------------
+
+   /// <summary>Every live session tab: the ones in the strip, then the detached ones.</summary>
+   private IEnumerable<NativeTab> _SessionTabs()
    {
       foreach (var t in _nativeTabs)
-         if (t.Session != null &&
-             string.Equals(t.ProjectPath, projectPath, StringComparison.OrdinalIgnoreCase))
+         if (t.Session != null) yield return t;
+      foreach (var t in _detachedTabs)
+         yield return t;
+   }
+
+   private static bool _SamePath(string a, string b) =>
+      string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+   /// <summary>The live tab (strip or detached) holding a stored session, or null.</summary>
+   private NativeTab? _FindTabForSession(string projectPath, string sessionId)
+   {
+      foreach (var t in _SessionTabs())
+         if (_SamePath(t.ProjectPath, projectPath) &&
+             string.Equals(t.Session!.CurrentSessionId, sessionId, StringComparison.Ordinal))
             return t;
       return null;
    }
 
-   /// <summary>True when any native tab is open for the path (sidebar highlight).</summary>
-   private bool _HasTabFor(string projectPath) => _FindTab(projectPath) != null;
+   /// <summary>The project's strip tab the user last worked in, or null.</summary>
+   private NativeTab? _FindStripTab(string projectPath)
+   {
+      NativeTab? best = null;
+      foreach (var t in _nativeTabs)
+         if (t.Session != null && _SamePath(t.ProjectPath, projectPath) &&
+             (best == null || t.ActivatedSeq > best.ActivatedSeq))
+            best = t;
+      return best;
+   }
+
+   /// <summary>
+   /// A strip tab of the project that a click in the session list may take
+   /// over. Never one with a turn in flight or a prompt waiting; a
+   /// half-written message only protects a *live* session - an empty tab
+   /// loses nothing by being bound, and the draft text survives it.
+   /// With <paramref name="blankOnly"/>, only a tab holding no session at all.
+   /// </summary>
+   private NativeTab? _FindReusableTab(string projectPath, bool blankOnly)
+   {
+      NativeTab? best = null;
+      foreach (var t in _nativeTabs)
+      {
+         var v = t.Session;
+         if (v == null || !_SamePath(t.ProjectPath, projectPath)) continue;
+         if (v.IsRunning || v.HasPendingPrompt) continue;
+         if (blankOnly ? v.HasActiveSession : (v.HasActiveSession && v.HasDraftInput)) continue;
+         if (best == null || t.ActivatedSeq > best.ActivatedSeq) best = t;
+      }
+      return best;
+   }
+
+   /// <summary>True when the project has a live session tab, shown or detached (sidebar highlight).</summary>
+   private bool _HasTabFor(string projectPath)
+   {
+      foreach (var t in _SessionTabs())
+         if (_SamePath(t.ProjectPath, projectPath)) return true;
+      return false;
+   }
+
+   private bool _IsLiveTab(NativeTab tab) => _nativeTabs.Contains(tab) || _detachedTabs.Contains(tab);
 
    // -- open / activate / close -------------------------------------------------
 
    /// <summary>
-   /// Open (or focus) the native session tab for a project. With a
-   /// <paramref name="resumeSessionId"/>, an existing tab is rebound to that
-   /// session as long as nothing would be lost by it; a busy tab, or one with
-   /// a half-written prompt over a live session, refuses and says why — one
-   /// session per project at a time either way.
+   /// Open a session tab for a project.
+   ///
+   /// With a <paramref name="resumeSessionId"/>: a session that is already
+   /// live (in the strip or detached) is focused, never opened twice.
+   /// Otherwise it is loaded into the project's idle tab if there is one, so
+   /// that browsing the history does not pile up tabs, and into a new tab if
+   /// every tab of the project is busy (or <paramref name="newTab"/> asks for
+   /// one).
+   ///
+   /// Without one (a fresh session): an existing empty tab of the project is
+   /// focused, else a new tab is opened. A tab holding a session is never
+   /// taken over for it.
    /// </summary>
-   private async void OpenNativeTab(string dir, Agents.Native.NativeAgent agent, string? resumeSessionId)
+   private void OpenNativeTab(string dir, Agents.Native.NativeAgent agent, string? resumeSessionId,
+                              bool newTab = false)
    {
-      var existing = _FindTab(dir);
-      if (existing != null)
+      bool resume = !string.IsNullOrWhiteSpace(resumeSessionId);
+      if (resume)
       {
-         if (!string.IsNullOrWhiteSpace(resumeSessionId) &&
-             !string.Equals(existing.Session!.CurrentSessionId, resumeSessionId, StringComparison.Ordinal))
+         var open = _FindTabForSession(dir, resumeSessionId!);
+         if (open != null)
          {
-            // A turn in flight (or a prompt waiting on the user) always wins.
-            // A half-written prompt only blocks a *live* session — an idle tab
-            // loses nothing by being rebound, and the draft text survives it.
-            var cur = existing.Session;
-            if (cur.IsRunning || cur.HasPendingPrompt ||
-                (cur.HasActiveSession && cur.HasDraftInput))
-            {
-               ActivateNativeTab(existing);
-               await ShowError(_SwitchBlockedReason(cur));
-               return;
-            }
+            if (_detachedTabs.Contains(open)) _ReattachTab(open);
+            else                              ActivateNativeTab(open);
+            return;
+         }
+      }
+
+      var reuse = newTab ? null : _FindReusableTab(dir, blankOnly: !resume);
+      if (reuse != null)
+      {
+         if (resume)
+         {
             // Swap in place. The outgoing session's grouped viewers belong to
-            // a loop that Configure→Reset is about to drop, so they go first
-            // — same teardown a tab close does.
-            _DestroyChildTabs(existing);
-            cur.Configure(agent, dir, _settingsStore, resumeSessionId);
+            // a loop that Configure->Reset is about to drop, so they go first
+            // - same teardown a tab close does.
+            _DestroyChildTabs(reuse);
+            reuse.Session!.Configure(agent, dir, _settingsStore, resumeSessionId);
             // The session we just left may be new to the picker's list; the
             // ActivateNativeTab below re-renders sidebar and strip.
             _InvalidateSessionCache(dir);
          }
-         ActivateNativeTab(existing);
+         ActivateNativeTab(reuse);
          return;
       }
 
       var view = new NativeAgentView { IsVisible = false };
       var tab  = new NativeTab { ProjectPath = dir, Content = view, Session = view };
 
-      view.SessionClosedByUser  += () => CloseNativeTab(tab);
+      // The view's own Close button ends the session for real - the strip's
+      // "x" is the one that leaves a working agent running.
+      view.SessionClosedByUser  += () => CloseNativeTab(tab, endSession: true);
       // Auto-named session: the pickers are showing a quote of the first
       // prompt and need to re-read the file to pick the caption up.
       view.SessionTitled        += () =>
@@ -135,8 +223,9 @@ public partial class MainWindow
          _InvalidateSessionCache(tab.ProjectPath);
          _RefreshSessionPickers();
       };
-      view.RunningChanged       += _  => _UpdateTabBadge(tab);
-      view.PromptPendingChanged += _  => _UpdateTabBadge(tab);
+      view.RunningChanged       += running => _OnTabRunningChanged(tab, running);
+      view.PromptPendingChanged += _       => _OnTabActivityChanged(tab);
+      view.SessionChanged       += ()      => _OnTabSessionChanged(tab);
       // Subagent runs get an optional grouped viewer tab. The event fires on
       // the parent loop's background thread — marshal before touching UI.
       view.SubagentStarted += run =>
@@ -161,7 +250,7 @@ public partial class MainWindow
    /// </summary>
    private void OpenSubagentTab(NativeTab parent, Agents.Native.SubagentRun run)
    {
-      if (!_nativeTabs.Contains(parent)) return; // parent closed in the interim
+      if (!_IsLiveTab(parent)) return; // parent closed in the interim
 
       var viewer = new SubagentViewer(run) { IsVisible = false };
       var tab = new NativeTab
@@ -173,6 +262,15 @@ public partial class MainWindow
          Parent      = parent,
       };
       viewer.RunCompleted += () => _UpdateTabBadge(tab);
+
+      // Parent working in the background: the viewer starts out hidden, like
+      // one the user closed, and is reopened from the parent tab's menu.
+      if (_detachedTabs.Contains(parent))
+      {
+         NativeHost.Children.Add(viewer);
+         parent.HiddenViewers.Add(tab);
+         return;
+      }
 
       // Insert directly behind the parent's existing viewer children so the
       // group stays visually contiguous in the strip.
@@ -233,6 +331,7 @@ public partial class MainWindow
    private void ActivateNativeTab(NativeTab tab)
    {
       _activeTab = tab;
+      tab.ActivatedSeq = ++_activationSeq;
       foreach (var t in _nativeTabs)
          t.Content.IsVisible = ReferenceEquals(t, tab);
 
@@ -243,16 +342,21 @@ public partial class MainWindow
    }
 
    /// <summary>
-   /// Tear down a tab: end the session (loop cancelled, pending permission
-   /// prompt resolved as deny — both via <see cref="NativeAgentView.Reset"/>),
-   /// detach the view, and move focus to a sensible neighbor. The session
+   /// Close a tab. A session whose agent is working (or waiting on a
+   /// permission prompt) is detached instead - see <see cref="_DetachTab"/> -
+   /// unless <paramref name="endSession"/> says the user asked for the end of
+   /// the session itself.
+   ///
+   /// A real close ends the session (loop cancelled, pending permission
+   /// prompt resolved as deny - both via <see cref="NativeAgentView.Reset"/>),
+   /// detaches the view, and moves focus to a sensible neighbor. The session
    /// JSONL stays on disk, resumable from the project picker.
    /// </summary>
-   private void CloseNativeTab(NativeTab tab)
+   private void CloseNativeTab(NativeTab tab, bool endSession = false)
    {
       if (!_nativeTabs.Contains(tab)) return; // already closed (Close button + reentry)
 
-      // Child tabs hide rather than close — their work belongs to the parent
+      // Child tabs hide rather than close - their work belongs to the parent
       // session and keeps running. Everything below assumes a session tab.
       if (tab.IsChild)
       {
@@ -260,15 +364,20 @@ public partial class MainWindow
          return;
       }
 
+      if (!endSession && (tab.Session!.IsRunning || tab.Session.HasPendingPrompt))
+      {
+         _DetachTab(tab);
+         return;
+      }
+
       // If the user was sitting on this session or one of its viewers, the
       // fallback below must run even though the viewer is gone by then.
-      bool wasActive = ReferenceEquals(_activeTab, tab) ||
-                       (_activeTab != null && ReferenceEquals(_activeTab.Parent, tab));
+      bool wasActive = _IsActiveGroup(tab);
 
       _DestroyChildTabs(tab);
 
       // Reset is idempotent; when the close came from the view's own Close
-      // button it already ran. For strip-"×" closes it does the actual work.
+      // button it already ran. For strip-"x" closes it does the actual work.
       tab.Session!.Reset();
 
       int idx = _nativeTabs.IndexOf(tab);
@@ -279,6 +388,58 @@ public partial class MainWindow
       // Freshly-closed session must show up in the picker on next render.
       _InvalidateSessionCache(tab.ProjectPath);
 
+      _AfterTabLeftStrip(tab, idx, wasActive);
+   }
+
+   /// <summary>
+   /// Take a busy session tab out of the strip without ending the session:
+   /// the view stays in the host (hidden) with its loop, gate and connections
+   /// intact, so the agent keeps working and a permission prompt keeps
+   /// waiting. Its viewers go into the hidden list, where a closed viewer
+   /// lives anyway. <see cref="_ReattachTab"/> is the way back.
+   /// </summary>
+   private void _DetachTab(NativeTab tab)
+   {
+      bool wasActive = _IsActiveGroup(tab);
+
+      for (int i = _nativeTabs.Count - 1; i >= 0; i--)
+      {
+         var child = _nativeTabs[i];
+         if (!ReferenceEquals(child.Parent, tab)) continue;
+         _nativeTabs.RemoveAt(i);
+         TabStripPanel.Children.Remove(child.Header);
+         child.Content.IsVisible = false;
+         tab.HiddenViewers.Add(child);
+      }
+
+      int idx = _nativeTabs.IndexOf(tab);
+      _nativeTabs.Remove(tab);
+      TabStripPanel.Children.Remove(tab.Header);
+      tab.Content.IsVisible = false;
+      _detachedTabs.Add(tab);
+
+      _AfterTabLeftStrip(tab, idx, wasActive);
+   }
+
+   /// <summary>Put a detached session tab back at the end of the strip and focus it.</summary>
+   private void _ReattachTab(NativeTab tab)
+   {
+      if (!_detachedTabs.Remove(tab)) return;
+      _nativeTabs.Add(tab);
+      ActivateNativeTab(tab);
+   }
+
+   /// <summary>True when the active tab is this session tab or one of its viewers.</summary>
+   private bool _IsActiveGroup(NativeTab tab) =>
+      ReferenceEquals(_activeTab, tab) ||
+      (_activeTab != null && ReferenceEquals(_activeTab.Parent, tab));
+
+   /// <summary>
+   /// Shared tail of close and detach: pick what to show instead of a tab
+   /// that just left the strip at <paramref name="idx"/>, and re-render.
+   /// </summary>
+   private void _AfterTabLeftStrip(NativeTab tab, int idx, bool wasActive)
+   {
       if (wasActive)
       {
          _activeTab = null;
@@ -298,6 +459,109 @@ public partial class MainWindow
       RebuildSidebar();
       UpdateHeader();
    }
+
+   // -- activity ----------------------------------------------------------------
+
+   private static SessionActivity _ActivityOf(NativeTab tab)
+   {
+      var v = tab.Session;
+      if (v == null)          return SessionActivity.None;
+      if (v.HasPendingPrompt) return SessionActivity.Prompt;
+      if (v.IsRunning)        return SessionActivity.Working;
+      return tab.Unseen ? SessionActivity.Unseen : SessionActivity.None;
+   }
+
+   /// <summary>
+   /// Activity of one stored session, or - with a null
+   /// <paramref name="sessionId"/> - the most urgent one among all of the
+   /// project's live sessions.
+   /// </summary>
+   private SessionActivity _ActivityFor(string projectPath, string? sessionId)
+   {
+      var best = SessionActivity.None;
+      foreach (var t in _SessionTabs())
+      {
+         if (!_SamePath(t.ProjectPath, projectPath)) continue;
+         if (sessionId != null &&
+             !string.Equals(t.Session!.CurrentSessionId, sessionId, StringComparison.Ordinal))
+            continue;
+         var a = _ActivityOf(t);
+         if (a > best) best = a;
+      }
+      return best;
+   }
+
+   /// <summary>True while the user has this session tab in front of them.</summary>
+   private bool _IsWatching(NativeTab tab) =>
+      _view == MainView.Native && ReferenceEquals(_activeTab, tab);
+
+   private void _OnTabRunningChanged(NativeTab tab, bool running)
+   {
+      // A run cancelled by a close unwinds after its tab is gone.
+      if (!_IsLiveTab(tab)) return;
+
+      if (!running)
+      {
+         if (!_IsWatching(tab)) tab.Unseen = true;
+         // The run moved the session's last-used time and context size, and a
+         // first run is what gives a new session its label.
+         _InvalidateSessionCache(tab.ProjectPath);
+         _RefreshSessionPickers();
+      }
+      _OnTabActivityChanged(tab);
+   }
+
+   private void _OnTabActivityChanged(NativeTab tab)
+   {
+      _UpdateTabBadge(tab);
+      _RefreshActivityGlyphs();
+   }
+
+   /// <summary>
+   /// The view now holds another session (first send of a new one, a resume,
+   /// a fork). Posted rather than run inline: it fires from inside
+   /// <see cref="NativeAgentView.Configure"/>, before the tab is in place.
+   /// </summary>
+   private void _OnTabSessionChanged(NativeTab tab)
+   {
+      Dispatcher.UIThread.Post(() =>
+      {
+         if (!_IsLiveTab(tab)) return;
+         _InvalidateSessionCache(tab.ProjectPath);
+         RebuildTabStrip();
+         _RefreshSessionPickers();
+      });
+   }
+
+   /// <summary>
+   /// Label of the session a tab holds: the name the pickers last showed for
+   /// it, else a quote of its first prompt, the same fallback they use.
+   /// </summary>
+   private string _SessionTitle(NativeTab tab)
+   {
+      var view = tab.Session;
+      if (view == null) return "";
+      var id = view.CurrentSessionId;
+      if (id != null && _sessionTitles.TryGetValue(id, out var known) && !string.IsNullOrWhiteSpace(known))
+         return known;
+      var prompt = view.FirstPromptText;
+      return string.IsNullOrWhiteSpace(prompt) ? "new session" : _OneLine(prompt.Trim(), 60);
+   }
+
+   /// <summary>Remember the labels of an enumeration result for the tab strip.</summary>
+   private void _NoteSessionTitles(IReadOnlyList<Agents.AgentSession> sessions)
+   {
+      foreach (var s in sessions)
+      {
+         // A title equal to the id is the "nothing to name it from yet"
+         // fallback - the tab's own first-prompt quote beats that.
+         if (string.Equals(s.Title, s.Id, StringComparison.Ordinal)) _sessionTitles.Remove(s.Id);
+         else                                                        _sessionTitles[s.Id] = s.Title;
+      }
+   }
+
+   // Session id -> label, as last enumerated by either picker.
+   private readonly Dictionary<string, string> _sessionTitles = new(StringComparer.Ordinal);
 
    /// <summary>
    /// Take a session tab's grouped viewers down — visible and hidden alike.
@@ -321,19 +585,6 @@ public partial class MainWindow
          if (string.Equals(k.path, projectPath, StringComparison.OrdinalIgnoreCase))
             stale.Add(k);
       foreach (var k in stale) _sessionCache.Remove(k);
-   }
-
-   /// <summary>Why a session swap was refused, phrased as the way out of it.</summary>
-   private static string _SwitchBlockedReason(NativeAgentView view)
-   {
-      if (view.HasPendingPrompt)
-         return "This tab is waiting on a permission prompt.\n" +
-                "Answer it before switching to another session.";
-      if (view.IsRunning)
-         return "This tab has a turn in flight.\n" +
-                "Wait for it to finish (or cancel it) before switching to another session.";
-      return "This tab has an unsent prompt in the input box.\n" +
-             "Send or clear it before switching to another session.";
    }
 
    /// <summary>
@@ -430,6 +681,7 @@ public partial class MainWindow
          _BuildTabHeader(tab);
          TabStripPanel.Children.Add(tab.Header);
       }
+      _RefreshBackgroundButton();
    }
 
    private void _BuildTabHeader(NativeTab tab)
@@ -445,16 +697,27 @@ public partial class MainWindow
       };
 
       bool isViewer = tab.IsChild;
+      // Several tabs of one project: the project name alone no longer tells
+      // them apart, so each also carries its session's label.
+      bool shared = false;
+      if (!isViewer)
+         foreach (var t in _nativeTabs)
+            if (t.Session != null && !ReferenceEquals(t, tab) && _SamePath(t.ProjectPath, tab.ProjectPath))
+            {
+               shared = true;
+               break;
+            }
       var label = new TextBlock
       {
          Text              = isViewer ? "⤷ subagent"
-                                    : _projects.DisplayLabel(tab.ProjectPath),
+                                    : _projects.DisplayLabel(tab.ProjectPath)
+                                      + (shared ? " · " + _SessionTitle(tab) : ""),
          FontSize          = isViewer ? 11 : 12,
          FontStyle         = isViewer ? FontStyle.Italic : FontStyle.Normal,
          FontWeight        = isActive ? FontWeight.SemiBold : FontWeight.Normal,
          Foreground        = isActive ? ThemeBrushes.Accent : ThemeBrushes.TextPrimary,
          VerticalAlignment = VerticalAlignment.Center,
-         MaxWidth          = 160,
+         MaxWidth          = shared ? 240 : 160,
          TextTrimming      = TextTrimming.CharacterEllipsis,
       };
 
@@ -463,15 +726,25 @@ public partial class MainWindow
          Text              = "×",
          FontSize          = 13,
          Foreground        = ThemeBrushes.TextMuted,
-         Margin            = new Avalonia.Thickness(8, 0, 0, 0),
          VerticalAlignment = VerticalAlignment.Center,
       };
-      ToolTip.SetTip(close, isViewer
+      // The glyph alone is a ~7 px target. The hit area around it reaches the
+      // tab's top, bottom and right edges (negative margins cancel the
+      // header's padding) and a few px toward the label.
+      var closeHit = new Border
+      {
+         Background = Brushes.Transparent,   // null would not be hit-testable
+         Padding    = new Avalonia.Thickness(7, 0, 8, 0),
+         Margin     = new Avalonia.Thickness(1, -6, -8, -6),
+         Child      = close,
+      };
+      ToolTip.SetTip(closeHit, isViewer
          ? "Hide viewer (the subagent keeps running — reopen via right-click on the session tab)"
-         : "Close tab (session stays resumable)");
-      close.PointerEntered += (_, _) => close.Foreground = ThemeBrushes.TextPrimary;
-      close.PointerExited  += (_, _) => close.Foreground = ThemeBrushes.TextMuted;
-      close.PointerPressed += (_, e) =>
+         : "Close tab (session stays resumable; an agent that is still working " +
+           "keeps running in the background)");
+      closeHit.PointerEntered += (_, _) => close.Foreground = ThemeBrushes.TextPrimary;
+      closeHit.PointerExited  += (_, _) => close.Foreground = ThemeBrushes.TextMuted;
+      closeHit.PointerPressed += (_, e) =>
       {
          CloseNativeTab(tab);
          e.Handled = true; // don't let the click also activate the tab
@@ -480,7 +753,7 @@ public partial class MainWindow
       var row = new StackPanel { Orientation = Orientation.Horizontal };
       row.Children.Add(badge);
       row.Children.Add(label);
-      row.Children.Add(close);
+      row.Children.Add(closeHit);
 
       var header = new Border
       {
@@ -496,7 +769,7 @@ public partial class MainWindow
       };
       ToolTip.SetTip(header, isViewer
          ? _OneLine(tab.Run?.TaskText ?? tab.ViewerTask ?? "subagent", 200)
-         : tab.ProjectPath + " — SlimCode Agent");
+         : tab.ProjectPath + " — " + _SessionTitle(tab));
       if (!isActive)
       {
          header.PointerEntered += (_, _) => header.Background = ThemeBrushes.HoverBackground;
@@ -573,10 +846,137 @@ public partial class MainWindow
          tab.Badge.Foreground = ThemeBrushes.Accent;
          ToolTip.SetTip(tab.Badge, "Agent working");
       }
+      else if (tab.Unseen)
+      {
+         tab.Badge.Text       = "○";
+         tab.Badge.Foreground = ThemeBrushes.Accent;
+         ToolTip.SetTip(tab.Badge, "Agent finished - not looked at yet");
+      }
       else
       {
          tab.Badge.Text = "";
       }
+   }
+
+   // -- activity glyphs ---------------------------------------------------------
+
+   /// <summary>
+   /// A status glyph in one of the pickers, registered so a change of state
+   /// updates it in place - rebuilding a picker would re-enumerate sessions
+   /// and drop an open context menu for what is a one-character change.
+   /// </summary>
+   private sealed class ActivityGlyph
+   {
+      public string    ProjectPath = "";
+      public string?   SessionId;            // null: roll-up over the project
+      public TextBlock Glyph       = null!;
+      public bool      Collapse;             // take no room while idle
+   }
+
+   // Width of the fixed status column at the left edge of sidebar rows. Fixed,
+   // and outside the fork indentation, so the glyph sits in one place for
+   // every row whatever its caption length or depth.
+   private const double ACTIVITY_GUTTER = 12;
+
+   // Cleared by RebuildSidebar / RebuildSessionsView, which drop the controls.
+   private readonly List<ActivityGlyph> _sidebarGlyphs = new();
+   private readonly List<ActivityGlyph> _cardGlyphs    = new();
+
+   private TextBlock _NewActivityGlyph(List<ActivityGlyph> registry, string projectPath,
+                                       string? sessionId, bool collapse)
+   {
+      var glyph = new TextBlock
+      {
+         FontSize          = 10,
+         Width             = ACTIVITY_GUTTER,
+         TextAlignment     = TextAlignment.Center,
+         VerticalAlignment = VerticalAlignment.Center,
+      };
+      registry.Add(new ActivityGlyph
+      {
+         ProjectPath = projectPath,
+         SessionId   = sessionId,
+         Glyph       = glyph,
+         Collapse    = collapse,
+      });
+      _ApplyActivity(glyph, _ActivityFor(projectPath, sessionId), collapse);
+      return glyph;
+   }
+
+   private static string _ActivityGlyphText(SessionActivity activity) => activity switch
+   {
+      SessionActivity.Prompt  => "⚠",
+      SessionActivity.Working => "●",
+      SessionActivity.Unseen  => "○",
+      _                       => "",
+   };
+
+   private static void _ApplyActivity(TextBlock glyph, SessionActivity activity, bool collapse)
+   {
+      glyph.Text       = _ActivityGlyphText(activity);
+      glyph.Foreground = activity == SessionActivity.Prompt ? Brushes.Gold : ThemeBrushes.Accent;
+      ToolTip.SetTip(glyph, activity switch
+      {
+         SessionActivity.Prompt  => "Waiting for permission",
+         SessionActivity.Working => "Agent working",
+         SessionActivity.Unseen  => "Agent finished - not looked at yet",
+         _                       => null,
+      });
+      if (collapse) glyph.IsVisible = activity != SessionActivity.None;
+   }
+
+   /// <summary>Bring every status glyph on screen in line with the tabs' state.</summary>
+   private void _RefreshActivityGlyphs()
+   {
+      foreach (var g in _sidebarGlyphs)
+         _ApplyActivity(g.Glyph, _ActivityFor(g.ProjectPath, g.SessionId), g.Collapse);
+      foreach (var g in _cardGlyphs)
+         _ApplyActivity(g.Glyph, _ActivityFor(g.ProjectPath, g.SessionId), g.Collapse);
+      _RefreshBackgroundButton();
+   }
+
+   // -- background sessions -----------------------------------------------------
+
+   /// <summary>
+   /// The tab bar's button for detached sessions: the one place that shows
+   /// them whatever the sidebar happens to be listing, so a background agent
+   /// stuck on a permission prompt cannot go unnoticed.
+   /// </summary>
+   private void _RefreshBackgroundButton()
+   {
+      BtnBackground.IsVisible = _detachedTabs.Count > 0;
+      if (_detachedTabs.Count == 0) return;
+
+      var worst = SessionActivity.None;
+      foreach (var t in _detachedTabs)
+      {
+         var a = _ActivityOf(t);
+         if (a > worst) worst = a;
+      }
+      var glyph = _ActivityGlyphText(worst);
+      BtnBackground.Content    = (glyph.Length > 0 ? glyph + " " : "") + _detachedTabs.Count + " in background";
+      BtnBackground.Foreground = worst == SessionActivity.Prompt ? Brushes.Gold : ThemeBrushes.TextPrimary;
+   }
+
+   private void BtnBackground_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+   {
+      if (_detachedTabs.Count == 0) return;
+
+      var menu = new ContextMenu();
+      menu.Items.Add(MenuHeader("Sessions in the background"));
+      foreach (var t in _detachedTabs)
+      {
+         var captured = t;
+         var glyph    = _ActivityGlyphText(_ActivityOf(t));
+         var item = new MenuItem
+         {
+            Header = (glyph.Length > 0 ? glyph + " " : "")
+                     + _projects.DisplayLabel(t.ProjectPath) + " · " + _SessionTitle(t),
+         };
+         item.Click += (_, _) => _ReattachTab(captured);
+         menu.Items.Add(item);
+      }
+      menu.Open(BtnBackground);
    }
 
    private static string _OneLine(string s, int max)

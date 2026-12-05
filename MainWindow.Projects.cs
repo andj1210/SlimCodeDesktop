@@ -130,6 +130,7 @@ public partial class MainWindow
       // Invalidates any in-flight session enumeration (MainWindow.Sidebar.cs).
       _sidebarGeneration++;
       SidebarPanel.Children.Clear();
+      _sidebarGlyphs.Clear();
       _ApplySidebarChrome();
 
       if (_sidebarMode == SidebarMode.Sessions && _sidebarProjectPath != null)
@@ -267,15 +268,16 @@ public partial class MainWindow
    {
       var border = new Border
       {
-         Padding = new Avalonia.Thickness(8 + indent, 5, 8, 5),
+         // No left padding: the status column starts at the row's edge.
+         Padding = new Avalonia.Thickness(0, 5, 8, 5),
          Background = Brushes.Transparent,
          Cursor = new Cursor(StandardCursorType.Hand),
       };
 
       ToolTip.SetTip(border, path);
 
-      // Active = a live workspace exists for this project, i.e. it has an
-      // open session tab.
+      // Active = a live workspace exists for this project, i.e. it has a
+      // session tab, open or working in the background.
       bool isActive   = _HasTabFor(path);
       bool isSelected = !isActive && string.Equals(_selectedProjectPath, path, StringComparison.OrdinalIgnoreCase);
 
@@ -289,7 +291,12 @@ public partial class MainWindow
          FontWeight = isActive ? FontWeight.Bold : FontWeight.Normal,
          TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
          VerticalAlignment = VerticalAlignment.Center,
+         Margin = new Thickness(indent, 0, 0, 0),
       };
+
+      // Most urgent state among the project's live sessions, so a project
+      // row says "something here is working / needs you" without drilling in.
+      var glyph = _NewActivityGlyph(_sidebarGlyphs, path, sessionId: null, collapse: false);
 
       // Drill-down affordance: same idiom the brackets already use, so the
       // gesture is discoverable without relying on double-click alone.
@@ -321,9 +328,11 @@ public partial class MainWindow
          e.Handled = true; // don't let the click also select the project
       };
 
-      var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
-      Grid.SetColumn(tb, 0);
-      Grid.SetColumn(chevronHit, 2);
+      var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto") };
+      Grid.SetColumn(glyph, 0);
+      Grid.SetColumn(tb, 1);
+      Grid.SetColumn(chevronHit, 3);
+      row.Children.Add(glyph);
       row.Children.Add(tb);
       row.Children.Add(chevronHit);
 
@@ -340,7 +349,7 @@ public partial class MainWindow
             VerticalAlignment = VerticalAlignment.Center,
          };
          ToolTip.SetTip(badge, "MCP project — tools come from its configured MCP servers.");
-         Grid.SetColumn(badge, 1);
+         Grid.SetColumn(badge, 2);
          row.Children.Add(badge);
       }
 

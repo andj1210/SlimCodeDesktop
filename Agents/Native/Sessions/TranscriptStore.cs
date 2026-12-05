@@ -167,6 +167,20 @@ public sealed class TranscriptStore
       });
    }
 
+   /// <summary>
+   /// Persist the session's long-horizon mark (or its removal) so a resume
+   /// restores it. Replay takes the last such record.
+   /// </summary>
+   public void AppendLongHorizon(bool enabled, string? goal)
+   {
+      AppendRecord(new TranscriptRecord
+      {
+         Type        = "longHorizon",
+         LongHorizon = enabled,
+         Goal        = enabled && !string.IsNullOrWhiteSpace(goal) ? goal : null,
+      });
+   }
+
    private static List<ImageRecord>? ToImageRecords(List<ImagePart>? images)
    {
       if (images == null || images.Count == 0) return null;
@@ -523,6 +537,22 @@ public sealed class TranscriptStore
 
    /// <summary>Fork produced by re-running an assistant turn unchanged.</summary>
    public const string FORK_REGENERATE = "regenerate";
+
+   /// <summary>
+   /// Not a copy of its parent but its continuation: the model ended the
+   /// parent with start_new_session and wrote this session's first message.
+   /// </summary>
+   public const string FORK_HANDOFF = "handoff";
+
+   /// <summary>
+   /// Continuation the host started by itself, after a long-horizon parent
+   /// ran out of context without handing over.
+   /// </summary>
+   public const string FORK_DEPLETED = "depleted";
+
+   /// <summary>True for the lineage kinds that continue a session rather than branch it.</summary>
+   public static bool IsContinuation(string? forkKind) =>
+      forkKind == FORK_HANDOFF || forkKind == FORK_DEPLETED;
 
    /// <summary>
    /// A session id that is not yet taken under <paramref name="projectPath"/>.

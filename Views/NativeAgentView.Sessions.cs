@@ -47,12 +47,17 @@ public partial class NativeAgentView
    /// On first user send of a fresh conversation, create a new JSONL file
    /// and write its meta header + the system prompt as the first message
    /// (the message is what gets replayed; meta carries discovery metadata).
+   ///
+   /// With an <paramref name="origin"/> the session continues another one
+   /// (see <see cref="SessionOrigin"/>): it takes the id that was promised to
+   /// the ended session, records its lineage, and inherits that session's
+   /// name, session grants and long-horizon mark.
    /// </summary>
-   private void EnsureNewSession()
+   private void EnsureNewSession(SessionOrigin? origin = null)
    {
       if (_transcriptStore != null || _agent == null || _projectPath == null) return;
 
-      var sid  = TranscriptStore.NewSessionId();
+      var sid  = origin?.SessionId ?? TranscriptStore.NewSessionId();
       var path = TranscriptStore.FileFor(_projectPath, sid);
       if (path == null) return;
 
@@ -80,6 +85,9 @@ public partial class NativeAgentView
       if (!string.IsNullOrEmpty(effectivePrompt))
          AppendSystemBubble(effectivePrompt);
 
+      if (origin != null)
+         AppendItem(new NoticeLine(_ContinuationNote(origin.Kind, origin.ParentId)));
+
       // Queue the project's auto-load skills for injection on this first
       // turn (drained in BtnSend_Click once the loop exists). Only names
       // that actually resolve to a discovered skill are queued.
@@ -96,7 +104,10 @@ public partial class NativeAgentView
          }
       }
 
-      store.AppendMeta(sid, _selModel, _selProvider, effectivePrompt, _projectPath);
+      store.AppendMeta(sid, _selModel, _selProvider, effectivePrompt, _projectPath,
+                       kind: null, parentSessionId: origin?.ParentId, forkKind: origin?.Kind);
+      if (!string.IsNullOrWhiteSpace(origin?.Title))
+         store.AppendTitle(origin!.Title!);
       // Record the starting mode explicitly so resume of this session
       // restores it correctly. Without this, resume defaults to Implement
       // for sessions that never flipped mode mid-flight.
@@ -116,13 +127,37 @@ public partial class NativeAgentView
       _transcriptStore = store;
       _sessionId       = sid;
       _gate?.SetSessionId(sid);
-      // Fresh session — no inherited session grants.
+      // Fresh session — no inherited session grants...
       _gate?.ClearSessionCache();
+      // ...except for a continuation, which is the same piece of work the
+      // user gave them to: re-asking at every context boundary would stall a
+      // long task on a question that was already answered. Written as "perm"
+      // records too, so a resume of this session restores them.
+      if (origin?.SessionGrants != null && _gate != null)
+      {
+         foreach (var kv in origin.SessionGrants)
+         {
+            _gate.SeedSessionGrant(kv.Key, kv.Value);
+            store.AppendSessionGrant(kv.Key, kv.Value);
+         }
+      }
+      if (origin != null)
+      {
+         _continuedFrom = origin.ParentId;
+         if (origin.LongHorizon)
+         {
+            _longHorizon     = true;
+            _longHorizonGoal = origin.Goal;
+            store.AppendLongHorizon(true, origin.Goal);
+         }
+      }
       // Gate also needs to know the starting mode from the get-go —
       // permission decisions on this session's first turn depend on it.
       if (_gate != null) _gate.Mode = _selectedMode;
       _appliedMode = _selectedMode;
       _RefreshModeUi();
+
+      SessionChanged?.Invoke();
    }
 
    private void SubscribePersistence(AgentLoop loop)
@@ -247,6 +282,20 @@ public partial class NativeAgentView
             metaPrompt        = r.SystemPrompt;
             effectiveModel    = r.Model;
             effectiveProvider = r.Provider;
+            // A continuation says where it came from, like its live start did.
+            if (TranscriptStore.IsContinuation(r.ForkKind))
+            {
+               _continuedFrom = r.ParentSessionId;
+               AppendItem(new NoticeLine(_ContinuationNote(r.ForkKind!, r.ParentSessionId)));
+            }
+            continue;
+         }
+         if (r.Type == "longHorizon")
+         {
+            // Last record wins; the mark is live state, not history.
+            _longHorizon     = r.LongHorizon == true;
+            _longHorizonGoal = _longHorizon ? r.Goal : null;
+            AppendItem(new NoticeLine(_LongHorizonNote(_longHorizon)));
             continue;
          }
          if (r.Type == "model")
@@ -371,7 +420,7 @@ public partial class NativeAgentView
                   // branch taken after a resume forks at the same record as
                   // one taken during the original run.
                   bubble.RecordOrdinal = _committedAssistantTurns++;
-                  AppendItem(bubble);
+                  AppendAssistantBubble(bubble);
                   if (!string.IsNullOrEmpty(r.ReasoningContent))
                   {
                      bubble.SetReasoning(r.ReasoningContent!);
@@ -558,6 +607,8 @@ public partial class NativeAgentView
       _RefreshBranchAffordances();
 
       RefreshStatus();
+
+      SessionChanged?.Invoke();
    }
 
    /// <summary>

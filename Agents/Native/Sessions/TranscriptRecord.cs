@@ -162,6 +162,19 @@ public sealed class TranscriptRecord
    /// <summary>Token totals of a subagent run, on its tool-result record only.</summary>
    [JsonPropertyName("subagent")] public SubagentRecord? Subagent { get; set; }
 
+   // -- longHorizon (Type="longHorizon") --------------------------------------
+
+   /// <summary>
+   /// Long-horizon mark of the session (see <c>mark_long_horizon</c>): true
+   /// sets it, false clears it. The last such record wins. Written when the
+   /// model calls the tool and when a session inherits the mark from the one
+   /// it continues.
+   /// </summary>
+   [JsonPropertyName("longHorizon")] public bool? LongHorizon { get; set; }
+
+   /// <summary>The goal recorded with the long-horizon mark.</summary>
+   [JsonPropertyName("goal")] public string? Goal { get; set; }
+
    // -- perm (Type="perm") ---------------------------------------------------
 
    /// <summary>Tool name for a persisted session-scope permission grant.</summary>

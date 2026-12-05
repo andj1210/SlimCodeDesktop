@@ -58,6 +58,16 @@ public partial class NativeAgentView
       loop.TextDelta += s =>
          UiPost(() =>
          {
+            // Compact transcript: the bubble was taken for a thinking-only
+            // step and folded into the tool group when its tool call began.
+            // Answer text after that must not vanish into a collapsed group,
+            // so it gets a bubble of its own.
+            if (_currentAssistant?.Group != null)
+            {
+               _currentAssistant.Flush();
+               _currentAssistant.FinalizeReasoning(null);
+               _currentAssistant = null;
+            }
             EnsureAssistantBubble();
             _currentAssistant!.Append(s);
             EnsureFlushTimer();
@@ -273,6 +283,11 @@ public partial class NativeAgentView
             // not via markdown parsing — nothing to do here.
          });
 
+      // Kept for the long-horizon check after the run, which has to tell a
+      // request rejected for its size from any other failure. Recorded on the
+      // loop thread for the same reason as _lastRunFailed below.
+      loop.Error += msg => _lastRunError = msg;
+
       loop.Error += msg =>
          UiPost(() => AppendError(msg));
 
@@ -290,6 +305,7 @@ public partial class NativeAgentView
          // not be after posted UI work has drained.
          if (finish == FinishReason.Error)
             _lastRunFailed = true;
+         _lastFinish = finish;
       };
 
       loop.TurnCompleted += _ =>
@@ -317,7 +333,7 @@ public partial class NativeAgentView
       if (_currentAssistant != null) return;
       var bubble = _NewAssistantBubble();
       _currentAssistant = bubble;
-      AppendItem(bubble);
+      AppendAssistantBubble(bubble);
    }
 
    /// <summary>
@@ -336,16 +352,25 @@ public partial class NativeAgentView
       return bubble;
    }
 
+   // The three Append* entry points record the item in logical order and
+   // hand it to the matching _Place*, which decides where its view goes.
+   // _RegroupTranscript replays the record through the same _Place* methods.
+
    private void AppendItem(TranscriptItem item)
    {
-      // Any non-tool item ends the current consecutive-tool-call run.
-      // Errors deliberately break the run too (a failed call shouldn't
-      // pull surrounding successes into a group).
-      _currentToolRun.Clear();
-      _currentToolGroup = null;
+      _transcriptItems.Add(item);
+      _PlaceItem(item);
+   }
 
-      TranscriptPanel.Children.Add(item.View);
-      ScrollToEnd();
+   /// <summary>
+   /// Append an assistant bubble, live or replayed. Must be called while the
+   /// bubble is still empty or already complete — whether it carries answer
+   /// text is only looked at when the next tool card arrives.
+   /// </summary>
+   private void AppendAssistantBubble(AssistantBubble bubble)
+   {
+      _transcriptItems.Add(bubble);
+      _PlaceBubble(bubble);
    }
 
    /// <summary>
@@ -353,42 +378,164 @@ public partial class NativeAgentView
    /// transcript; on card 3 they're retroactively reparented into a new
    /// <see cref="ToolCallGroupCard"/> and subsequent cards in the run join
    /// that group. The run is broken by any non-tool item via
-   /// <see cref="AppendItem"/>.
+   /// <see cref="AppendItem"/> — except, in the compact transcript, by a
+   /// thinking-only assistant turn, which joins the run instead.
    /// </summary>
    private void AppendToolCard(ToolCallCard card)
    {
+      _transcriptItems.Add(card);
+      _PlaceToolCard(card);
+   }
+
+   private void _BreakToolRun()
+   {
+      _currentToolRun.Clear();
+      _currentToolGroup = null;
+      _pendingThought   = null;
+   }
+
+   private void _PlaceItem(TranscriptItem item)
+   {
+      // Any non-tool item ends the current consecutive-tool-call run.
+      // Errors deliberately break the run too (a failed call shouldn't
+      // pull surrounding successes into a group).
+      _BreakToolRun();
+
+      TranscriptPanel.Children.Add(item.View);
+      ScrollToEnd();
+   }
+
+   private void _PlaceBubble(AssistantBubble bubble)
+   {
+      if (!_compact)
+      {
+         _PlaceItem(bubble);
+         return;
+      }
+
+      // Compact: whether this bubble ends the run is not known yet. A turn
+      // that only thinks and then calls a tool belongs to the run; one that
+      // answers does not. It sits in the transcript, visible while it
+      // streams, until the next tool card settles it (_PlaceToolCard).
+      // An earlier bubble still waiting got no tool call, so it stays where
+      // it is and the run ends there.
+      if (_pendingThought != null)
+         _BreakToolRun();
+
+      TranscriptPanel.Children.Add(bubble.View);
+      _pendingThought = bubble;
+      ScrollToEnd();
+   }
+
+   private void _PlaceToolCard(ToolCallCard card)
+   {
+      if (_pendingThought is { } thought)
+      {
+         _pendingThought = null;
+         if (thought.HasText)
+            _BreakToolRun();
+         else
+            _AddToToolRun(thought, inTranscript: true);
+      }
+
+      _AddToToolRun(card, inTranscript: false);
+      ScrollToEnd();
+   }
+
+   /// <summary>
+   /// Add a card or a thinking bubble to the current run, creating the group
+   /// once the run reaches <see cref="GROUP_THRESHOLD"/> members.
+   /// <paramref name="inTranscript"/>: the item's view is already a direct
+   /// child of the transcript panel (a pending thought), as opposed to a
+   /// fresh card with no parent yet.
+   /// </summary>
+   private void _AddToToolRun(TranscriptItem item, bool inTranscript)
+   {
       if (_currentToolGroup != null)
       {
-         _currentToolGroup.AddCard(card);
-         _currentToolRun.Add(card);
-         ScrollToEnd();
+         if (inTranscript)
+            TranscriptPanel.Children.Remove(item.View);
+         _AddToGroup(_currentToolGroup, item);
+         _currentToolRun.Add(item);
          return;
       }
 
-      _currentToolRun.Add(card);
+      _currentToolRun.Add(item);
+      if (!inTranscript)
+         TranscriptPanel.Children.Add(item.View);
 
       if (_currentToolRun.Count < GROUP_THRESHOLD)
-      {
-         TranscriptPanel.Children.Add(card.View);
-         ScrollToEnd();
          return;
-      }
 
-      // Hit the threshold (default 3). Pull the prior cards out of the
-      // transcript panel and into a new group; the just-added card joins
-      // it as the third entry.
+      // Hit the threshold (default 3). The run's members are the trailing
+      // children of the transcript panel; pull them out and into a new
+      // group, which takes their place at the end.
       var group = new ToolCallGroupCard();
-      for (int i = 0; i < _currentToolRun.Count - 1; i++)
+      foreach (var member in _currentToolRun)
       {
-         var prior = _currentToolRun[i];
-         TranscriptPanel.Children.Remove(prior.View);
-         group.AddCard(prior);
+         TranscriptPanel.Children.Remove(member.View);
+         _AddToGroup(group, member);
       }
-      group.AddCard(card);
 
       TranscriptPanel.Children.Add(group.View);
+      _toolGroups.Add(group);
       _currentToolGroup = group;
-      ScrollToEnd();
+   }
+
+   private static void _AddToGroup(ToolCallGroupCard group, TranscriptItem item)
+   {
+      if (item is ToolCallCard card)
+         group.AddCard(card);
+      else if (item is AssistantBubble thought)
+         group.AddThought(thought);
+   }
+
+   /// <summary>
+   /// Lay the whole transcript out again from the logical item list: dissolve
+   /// every group and re-run the placement rules under the current compact
+   /// setting. Groups come back collapsed. Safe mid-run — the live bubble and
+   /// cards keep their identity, only their parent changes.
+   /// </summary>
+   private void _RegroupTranscript()
+   {
+      foreach (var g in _toolGroups)
+         g.Release();
+      _toolGroups.Clear();
+      TranscriptPanel.Children.Clear();
+      _BreakToolRun();
+
+      foreach (var item in _transcriptItems)
+      {
+         switch (item)
+         {
+            case AssistantBubble bubble: _PlaceBubble(bubble);  break;
+            case ToolCallCard card:      _PlaceToolCard(card);  break;
+            default:                     _PlaceItem(item);      break;
+         }
+      }
+   }
+
+   // Header toggle: writes the app setting; the Changed event it raises
+   // brings this view and every other attached one in line.
+   private void TglCompact_Click(object? sender, RoutedEventArgs e)
+   {
+      bool on = TglCompact.IsChecked == true;
+      var store = AppSettingsStore.Current;
+      foreach (var desc in store.Options)
+      {
+         if (desc.Property.Name != nameof(AppSettings.CompactTranscript)) continue;
+         store.Set(desc, on);
+         return;
+      }
+   }
+
+   private void _SyncCompactMode()
+   {
+      bool on = AppSettingsStore.Current.Values.CompactTranscript;
+      TglCompact.IsChecked = on;
+      if (on == _compact) return;
+      _compact = on;
+      _RegroupTranscript();
    }
 
    private void AppendError(string msg) => AppendItem(new ErrorLine(msg));

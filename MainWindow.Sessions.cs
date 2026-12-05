@@ -37,8 +37,10 @@ public partial class MainWindow
       UpdateHeader();
 
       // A project with an open native tab: selecting it in the sidebar
-      // focuses its live workspace, same as clicking the tab.
-      var tab = _FindTab(path);
+      // focuses its live workspace, same as clicking the tab - with several,
+      // the one last worked in. Detached sessions don't count: they are
+      // reached through the session list this falls back to.
+      var tab = _FindStripTab(path);
       if (tab != null)
       {
          ActivateNativeTab(tab);
@@ -52,6 +54,7 @@ public partial class MainWindow
    private void RebuildSessionsView()
    {
       SessionsPanel.Children.Clear();
+      _cardGlyphs.Clear();
       var path = _selectedProjectPath;
       if (path == null) return;
 
@@ -172,6 +175,7 @@ public partial class MainWindow
                if (!string.Equals(_selectedProjectPath, capturedPath, StringComparison.OrdinalIgnoreCase))
                   return;
                _sessionCache[key] = result;
+               _NoteSessionTitles(result);
                Render(result);
             });
          });
@@ -218,8 +222,20 @@ public partial class MainWindow
          Margin = new Thickness(0, 4, 0, 0),
       };
 
+      // Status glyph in the card's top-left corner; takes no room while the
+      // session is idle, which is nearly all of them.
+      var glyph = _NewActivityGlyph(_cardGlyphs, projectPath, session.Id, collapse: true);
+      glyph.VerticalAlignment = VerticalAlignment.Top;
+      glyph.Margin            = new Thickness(0, 2, 4, 0);
+
+      var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+      Grid.SetColumn(glyph, 0);
+      Grid.SetColumn(title, 1);
+      head.Children.Add(glyph);
+      head.Children.Add(title);
+
       var stack = new StackPanel();
-      stack.Children.Add(title);
+      stack.Children.Add(head);
       stack.Children.Add(sub);
       card.Child = stack;
 
@@ -270,6 +286,20 @@ public partial class MainWindow
       if (!agent.CanRenameSessions && !agent.CanDeleteSessions) return null;
 
       var menu = new ContextMenu();
+
+      // A plain click loads the session into the project's idle tab; this is
+      // the way to keep that tab and get a second one beside it.
+      if (agent is Agents.Native.NativeAgent)
+      {
+         var openNew = new MenuItem { Header = "Open in new tab" };
+         openNew.Click += (_, _) =>
+         {
+            _selectedProjectPath = projectPath;
+            LaunchAgent(projectPath, agent, session.SessionId, newTab: true);
+         };
+         menu.Items.Add(openNew);
+         menu.Items.Add(new Separator());
+      }
 
       if (agent.CanRenameSessions)
       {
@@ -329,6 +359,15 @@ public partial class MainWindow
          var delItem = new MenuItem { Header = "Delete session…" };
          delItem.Click += async (_, _) =>
          {
+            // A live view would keep appending to the file being deleted -
+            // and for a detached one, the agent is still working in it.
+            if (_FindTabForSession(projectPath, session.Id) != null)
+            {
+               await ShowError("This session is open in a tab or working in the background.\n" +
+                               "Close it before deleting it.");
+               return;
+            }
+
             var prompt = string.IsNullOrWhiteSpace(session.Title) ? session.Id : session.Title;
             bool ok = await ShowConfirm(
                "Delete session",

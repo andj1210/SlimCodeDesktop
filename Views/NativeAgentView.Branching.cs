@@ -331,6 +331,11 @@ public partial class NativeAgentView
                    System.Enum.TryParse<PermissionDecision>(r.PermDecision, out var parsedPerm))
                   newStore.AppendSessionGrant(r.PermTool!, parsedPerm);
                break;
+            case "longHorizon":
+               // The mark is the session's, set before the branch point, so
+               // the fork is the same long task.
+               newStore.AppendLongHorizon(r.LongHorizon == true, r.Goal);
+               break;
             case "mcpTools":
                // Carry the MCP catalog markers across so the fork's first send
                // diffs against what the branched-from turn actually saw, not

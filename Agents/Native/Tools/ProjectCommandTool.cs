@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using SlimCodeDesktop.Agents.Native.Config;
 using SlimCodeDesktop.Agents.Native.Permissions;
@@ -67,22 +68,43 @@ public sealed class ProjectCommandTool : ITool
       var sb = new StringBuilder();
       int failedIndex = -1;
 
-      for (int i = 0; i < runnable.Count; i++)
+      // One command run per project at a time. Two sessions (or a session and
+      // its subagent) building the same tree concurrently fight over the same
+      // intermediate files, and each would report failures the other caused.
+      // The wait is outside the step timeout, which only measures the steps.
+      var gate = s_projectGates.GetOrAdd(ctx.ProjectRoot, _ => new SemaphoreSlim(1, 1));
+      try
       {
-         var step = runnable[i];
-         var r    = await ShellRunner.RunAsync(step.Command, ctx, timeoutSec).ConfigureAwait(false);
+         await gate.WaitAsync(ctx.Cancel).ConfigureAwait(false);
+      }
+      catch (OperationCanceledException)
+      {
+         return ToolResult.Error(_name + " cancelled while waiting for another build/test run of this project.");
+      }
 
-         if (i > 0) sb.Append('\n');
-         _AppendStep(sb, step, i, r, timeoutSec);
-
-         if (!r.Success)
+      try
+      {
+         for (int i = 0; i < runnable.Count; i++)
          {
-            failedIndex = i;
-            int remaining = runnable.Count - 1 - i;
-            if (remaining > 0)
-               sb.Append("\n[").Append(remaining).Append(" later step(s) skipped]\n");
-            break;
+            var step = runnable[i];
+            var r    = await ShellRunner.RunAsync(step.Command, ctx, timeoutSec).ConfigureAwait(false);
+
+            if (i > 0) sb.Append('\n');
+            _AppendStep(sb, step, i, r, timeoutSec);
+
+            if (!r.Success)
+            {
+               failedIndex = i;
+               int remaining = runnable.Count - 1 - i;
+               if (remaining > 0)
+                  sb.Append("\n[").Append(remaining).Append(" later step(s) skipped]\n");
+               break;
+            }
          }
+      }
+      finally
+      {
+         gate.Release();
       }
 
       // A summary on the FIRST line states the outcome and, on failure, exactly
@@ -125,6 +147,10 @@ public sealed class ProjectCommandTool : ITool
       if (r.Cancelled) return "cancelled";
       return r.ExitCode?.ToString() ?? "n/a";
    }
+
+   // Per-project serialization of command runs, keyed by project root.
+   private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> s_projectGates =
+      new(StringComparer.OrdinalIgnoreCase);
 
    // Failure-output budget. Head catches root errors (C++); tail catches
    // summaries (dotnet/test). The char budgets bound the same ends for output

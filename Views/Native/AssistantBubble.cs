@@ -243,6 +243,17 @@ public sealed class AssistantBubble : TranscriptItem
    /// <summary>True if at least one Append happened (used by host to skip empty bubbles).</summary>
    public bool HasContent => _text.Length > 0 || _reasoning.Length > 0;
 
+   /// <summary>True once answer text has arrived. A bubble without any is a
+   /// pure thinking step, which the compact transcript folds into the
+   /// surrounding tool-call group.</summary>
+   public bool HasText => _text.Length > 0;
+
+   /// <summary>
+   /// Group this bubble was folded into (compact transcript only), if any.
+   /// Set by <see cref="ToolCallGroupCard.AddThought"/>.
+   /// </summary>
+   internal ToolCallGroupCard? Group { get; set; }
+
    // -- reasoning section ----------------------------------------------------
 
    private void _BuildReasoningSection()

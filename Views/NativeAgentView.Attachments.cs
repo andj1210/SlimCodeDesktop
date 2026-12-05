@@ -221,10 +221,16 @@ public partial class NativeAgentView
       _window = TopLevel.GetTopLevel(this) as Window;
       if (_window != null)
          _window.Activated += Window_Activated;
+
+      // The compact switch is app-wide: pick up a flip made in another tab
+      // while this view was out of the tree, and follow it from here on.
+      AppSettingsStore.Current.Changed += _SyncCompactMode;
+      _SyncCompactMode();
    }
 
    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
    {
+      AppSettingsStore.Current.Changed -= _SyncCompactMode;
       if (_window != null)
       {
          _window.Activated -= Window_Activated;

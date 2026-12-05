@@ -171,6 +171,13 @@
                       Spacing="6"
                       Margin="8,0,8,0"
                       VerticalAlignment="Center">
+            <!-- Sessions closed while their agent was working. Only shown
+                 while there are any; see MainWindow.Tabs.cs. -->
+            <Button x:Name="BtnBackground"
+                    Classes="bar"
+                    IsVisible="False"
+                    ToolTip.Tip="Sessions still alive in the background — click to bring one back"
+                    Click="BtnBackground_Click"/>
             <Button x:Name="BtnHistory"
                     Classes="bar"
                     Content="History"

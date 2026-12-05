@@ -205,9 +205,15 @@ public partial class MainWindow : Window
       SessionsView.IsVisible = v == MainView.Sessions;
       NativeHost.IsVisible   = v == MainView.Native;
 
+      // The active session is in front of the user again: whatever it
+      // finished in the meantime now counts as seen.
+      if (v == MainView.Native && _activeTab != null)
+         _activeTab.Unseen = false;
+
       // Strip and bar-button highlights follow the view.
       BtnHistory.Classes.Set("active", v == MainView.Sessions);
       RebuildTabStrip();
+      _RefreshActivityGlyphs();
       UpdateHeader();
 
       // The tab host's visibility flip doesn't propagate an IsVisible change
@@ -295,9 +301,11 @@ public partial class MainWindow : Window
    /// <summary>
    /// Open a session tab for <paramref name="agent"/> in <paramref name="dir"/>.
    /// With a <paramref name="resumeSessionId"/> the tab picks up that stored
-   /// session instead of starting a fresh one.
+   /// session instead of starting a fresh one; <paramref name="newTab"/> keeps
+   /// it from taking over the project's idle tab (see OpenNativeTab).
    /// </summary>
-   private async void LaunchAgent(string dir, Agent agent, string? resumeSessionId = null)
+   private async void LaunchAgent(string dir, Agent agent, string? resumeSessionId = null,
+                                  bool newTab = false)
    {
       if (!Directory.Exists(dir))
       {
@@ -307,7 +315,7 @@ public partial class MainWindow : Window
 
       _settingsStore.Apply(agent);
       if (agent is Agents.Native.NativeAgent na)
-         OpenNativeTab(dir, na, resumeSessionId);
+         OpenNativeTab(dir, na, resumeSessionId, newTab);
    }
 
    private void OnClosing(object? sender, WindowClosingEventArgs e)
@@ -316,7 +324,8 @@ public partial class MainWindow : Window
       // nested subagent runs, whose cancellation chains off the parent's —
       // and resolves pending permission prompts) so no background task
       // outlives the window. Viewer tabs are passive; nothing to stop.
-      foreach (var tab in _nativeTabs)
-         tab.Session?.Reset();
+      // Detached sessions are exactly the ones still working.
+      foreach (var tab in _SessionTabs())
+         tab.Session!.Reset();
    }
 }
