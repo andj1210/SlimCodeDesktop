@@ -228,6 +228,7 @@ public sealed class ToolCallCard : TranscriptItem
       "list_dir"  => s_green,
       "glob"      => s_cyan,
       "grep"      => s_cyan,
+      "command_log" => s_cyan,
       "write_file"=> s_yellow,
       "edit_file" => s_yellow,
       "move_file" => s_yellow,

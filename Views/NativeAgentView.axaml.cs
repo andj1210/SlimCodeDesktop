@@ -596,18 +596,23 @@ public partial class NativeAgentView : UserControl
       if (string.IsNullOrEmpty(_projectPath)) return;
 
       var cfg = ProjectConfigStore.LoadOrCreate(_projectPath).Config;
-      if (ProjectConfig.HasRunnableSteps(cfg.BuildSteps))
+      bool hasBuild = ProjectConfig.HasRunnableSteps(cfg.BuildSteps);
+      bool hasTest  = ProjectConfig.HasRunnableSteps(cfg.TestSteps);
+      if (hasBuild)
          tools.Register(new ProjectCommandTool(
             "build",
             "Compile/build the project using its configured steps to verify your " +
             "changes compile. Takes no arguments — the steps are set by the user.",
             c => (c.BuildSteps, c.BuildTimeoutSec)));
-      if (ProjectConfig.HasRunnableSteps(cfg.TestSteps))
+      if (hasTest)
          tools.Register(new ProjectCommandTool(
             "test",
             "Run the project's configured test steps to verify behavior. Takes no " +
             "arguments — the steps are set by the user.",
             c => (c.TestSteps, c.TestTimeoutSec)));
+      // Reads the full logs those runs keep (per project, see CommandLogStore).
+      if (hasBuild || hasTest)
+         tools.Register(new CommandLogTool());
    }
 
    private ITool? _LookupTool(string name)

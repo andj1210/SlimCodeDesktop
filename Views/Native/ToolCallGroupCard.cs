@@ -259,6 +259,7 @@ public sealed class ToolCallGroupCard : TranscriptItem
       "copy_file"   => 3,
       "glob"        => 2,
       "grep"        => 2,
+      "command_log" => 1,
       "start_read_subagent"  => 2,
       "start_subagent"       => 2,   // former name of the read tool
       "start_write_subagent" => 3,

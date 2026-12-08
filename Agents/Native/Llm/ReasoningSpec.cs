@@ -38,6 +38,10 @@ public enum ReasoningStyle
    [SettingChoice("Off, low, medium, xhigh (Qwen 3.8 style)")]
    EffortLMX,
 
+   /// <summary>Off plus low / high / xhigh. Qwen 4.</summary>
+   [SettingChoice("Off, low, high, xhigh (Qwen 4 style)")]
+   EffortLHX,
+
    /// <summary>Off plus low / medium / high / xhigh. Muse.</summary>
    [SettingChoice("Off, low, medium, high, xhigh (Muse style)")]
    EffortLMHX,
@@ -45,10 +49,6 @@ public enum ReasoningStyle
    /// <summary>Off plus low / medium / high / xhigh / max. DeepSeek.</summary>
    [SettingChoice("Off, low, medium, high, xhigh, max (DeepSeek style)")]
    EffortLMHXM,
-
-   /// <summary>Off plus low / high / xhigh. Qwen 4.</summary>
-   [SettingChoice("Off, low, high, xhigh (Qwen 4 style)")]
-   EffortLHX,
 }
 
 /// <summary>
@@ -161,9 +161,9 @@ public sealed class ReasoningSpec
    {
       ReasoningStyle.OnOff       => new ReasoningSpec(style, s_onOff,       ReasoningLevel.On),
       ReasoningStyle.EffortLMX   => new ReasoningSpec(style, s_effortLmx,   ReasoningLevel.XHigh),
+      ReasoningStyle.EffortLHX   => new ReasoningSpec(style, s_effortLhx,   ReasoningLevel.High),
       ReasoningStyle.EffortLMHX  => new ReasoningSpec(style, s_effortLmhx,  ReasoningLevel.Medium),
       ReasoningStyle.EffortLMHXM => new ReasoningSpec(style, s_effortLmhxm, ReasoningLevel.Medium),
-      ReasoningStyle.EffortLHX   => new ReasoningSpec(style, s_effortLhx,   ReasoningLevel.High),
       _                          => new ReasoningSpec(ReasoningStyle.None, s_none, ReasoningLevel.Off),
    };
 

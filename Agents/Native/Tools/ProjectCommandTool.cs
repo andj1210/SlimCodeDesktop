@@ -25,6 +25,11 @@ namespace SlimCodeDesktop.Agents.Native.Tools;
 /// step failed OR the step opts in via <see cref="CommandStep.LogOnSucceed"/>.
 /// Attached logs are head+tail-elided to bound context.
 ///
+/// The full output of every executed step is kept in the project's
+/// <see cref="CommandLogStore"/>; the summary line names the log number, which
+/// the model reads with <see cref="CommandLogTool"/> (warnings of a successful
+/// build, an error in the elided middle).
+///
 /// Gated as <see cref="ToolCategory.Execute"/>: the first call prompts; the
 /// user typically grants "Allow project" once.
 /// </summary>
@@ -67,6 +72,7 @@ public sealed class ProjectCommandTool : ITool
 
       var sb = new StringBuilder();
       int failedIndex = -1;
+      var kept = new List<CommandLogStepInput>();
 
       // One command run per project at a time. Two sessions (or a session and
       // its subagent) building the same tree concurrently fight over the same
@@ -89,6 +95,8 @@ public sealed class ProjectCommandTool : ITool
             var step = runnable[i];
             var r    = await ShellRunner.RunAsync(step.Command, ctx, timeoutSec).ConfigureAwait(false);
 
+            kept.Add(new CommandLogStepInput(StepLabel(step, i), step.Command, _ExitText(r, timeoutSec),
+                                             r.Success, r.Truncated, r.Output));
             if (i > 0) sb.Append('\n');
             _AppendStep(sb, step, i, r, timeoutSec);
 
@@ -107,14 +115,21 @@ public sealed class ProjectCommandTool : ITool
          gate.Release();
       }
 
+      var log = CommandLogStore.For(ctx.ProjectRoot).Add(_name, kept, failedIndex, runnable.Count);
+
       // A summary on the FIRST line states the outcome and, on failure, exactly
       // which step failed — so it can't be misread as the first step failing.
+      // The log number follows, with the warning/error line counts that tell
+      // the model whether a successful run is worth a look.
       string summary;
       if (failedIndex < 0)
          summary = _name + ": all " + runnable.Count + " step(s) succeeded.";
       else
          summary = _name + " FAILED at step " + (failedIndex + 1) + "/" + runnable.Count +
                    " (\"" + StepLabel(runnable[failedIndex], failedIndex) + "\"). Earlier steps succeeded.";
+      summary += " Log #" + log.Id + " (" + log.Lines.Length + " lines; " +
+                 log.WarningLines + " mention warning, " + log.ErrorLines + " mention error)" +
+                 " - read it with " + CommandLogTool.NAME + ".";
 
       var content = summary + "\n\n" + sb.ToString().TrimEnd('\n');
       return failedIndex < 0
@@ -137,6 +152,8 @@ public sealed class ProjectCommandTool : ITool
             ? "(no output)"
             : ShellRunner.Elide(r.Output, HEAD_LINES, TAIL_LINES, HEAD_CHARS, TAIL_CHARS);
          if (r.Truncated) log += "\n[output exceeded the capture limit and was cut]";
+         else if (log.Length < r.Output.Length)
+            log += "\n[full output: the log named on the first line, via " + CommandLogTool.NAME + "]";
          sb.Append("Log:\n").Append(log).Append('\n');
       }
    }

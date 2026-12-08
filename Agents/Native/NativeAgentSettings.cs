@@ -433,6 +433,9 @@ public sealed class NativeAgentSettings : ISettingsMigration
          if (hasTest)
             sb.Append("\n- 'test' tool (no arguments): runs " + _StepSummary(cfg.TestSteps) +
                       ". Use it to confirm behavior after changes.");
+         sb.Append("\n- 'command_log' tool: every build/test result names its log number (#N); read the " +
+                   "full log with it (tail, head, range or regex grep) instead of re-running, e.g. to " +
+                   "find warnings of a successful build or an error the result elided.");
          sb.Append('\n');
          return sb.ToString();
       }
@@ -513,6 +516,9 @@ public sealed class NativeAgentSettings : ISettingsMigration
             if (hasTest)
                sb.Append("\n- 'test' tool (no arguments): runs " + _StepSummary(cfg.TestSteps) +
                          ". Use it to confirm behavior after changes.");
+            sb.Append("\n- 'command_log' tool: every build/test result names its log number (#N); read the " +
+                      "full log with it (tail, head, range or regex grep) instead of re-running, e.g. to " +
+                      "find warnings of a successful build or an error the result elided.");
          }
       }
 

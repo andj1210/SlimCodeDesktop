@@ -99,6 +99,8 @@ public sealed class GlobalPolicyStore
       p.Set("list_dir",   PermissionDecision.Allow);
       p.Set("glob",       PermissionDecision.Allow);
       p.Set("grep",       PermissionDecision.Allow);
+      // Reads logs the user's own build/test commands produced, nothing else.
+      p.Set("command_log", PermissionDecision.Allow);
       // use_skill returns instruction text only (Read); a skill body can only
       // *instruct* the model — any write/build it suggests still hits the gate.
       p.Set("use_skill", PermissionDecision.Allow);
