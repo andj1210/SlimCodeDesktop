@@ -21,7 +21,7 @@ namespace SlimCodeDesktop.Agents.Native.Tools;
 ///
 /// Categorized as <see cref="ToolCategory.Read"/>: it touches neither disk
 /// nor processes, and the feature as a whole is opt-in through the
-/// "Allow long horizon" application setting. Only registered while that
+/// "Allow long horizon" agent setting. Only registered while that
 /// setting is on, and only for a session's own loop, never for a subagent.
 /// </summary>
 public sealed class StartNewSessionTool : ITool

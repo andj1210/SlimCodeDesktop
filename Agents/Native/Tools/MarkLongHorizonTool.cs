@@ -18,7 +18,7 @@ namespace SlimCodeDesktop.Agents.Native.Tools;
 /// excerpt of the log.
 ///
 /// Categorized as <see cref="ToolCategory.Read"/> for the same reason as
-/// start_new_session, and registered under the same application setting.
+/// start_new_session, and registered under the same agent setting.
 /// </summary>
 public sealed class MarkLongHorizonTool : ITool
 {

@@ -2,27 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SlimCodeDesktop.Agents.Native.Llm;
 using SlimCodeDesktop.Agents.Settings;
 
 namespace SlimCodeDesktop.Agents.Native;
-
-/// <summary>
-/// What a plain Enter does in the prompt box. Nothing else about the input
-/// changes: the other combination always does the opposite.
-/// </summary>
-public enum PromptSubmitMode
-{
-   /// <summary>Enter = new line, Shift+Enter = send. Matches the CLI agents.</summary>
-   [SettingChoice("Structured text (Enter = new line, Shift+Enter = send)")]
-   StructuredText = 0,
-
-   /// <summary>Enter = send, Shift+Enter = new line. Matches chat apps.</summary>
-   [SettingChoice("Vibe coder (Enter = send, Shift+Enter = new line)")]
-   VibeCoder = 1,
-}
 
 /// <summary>
 /// Persisted configuration for the native coding agent. Bound by the
@@ -39,6 +25,23 @@ public enum PromptSubmitMode
 /// </summary>
 public sealed class NativeAgentSettings : ISettingsMigration
 {
+   public const string GROUP_MODEL       = "Model";
+   public const string GROUP_GENERATION  = "Generation";
+   public const string GROUP_SESSIONS    = "Sessions & skills";
+   public const string GROUP_PERMISSIONS = "Permissions";
+
+   private static readonly NativeAgentSettings _defaults = new();
+
+   /// <summary>
+   /// The live settings of the registered native agent, for static code that
+   /// has no agent at hand (skill discovery, the long-horizon gate). Read on
+   /// each use rather than cached: <c>AgentSettingsStore.Apply</c> swaps the
+   /// instance when a session launches. Defaults until the store has applied.
+   /// </summary>
+   public static NativeAgentSettings Current =>
+      AgentRegistry.All.OfType<NativeAgent>().FirstOrDefault()?.SettingsObj as NativeAgentSettings
+      ?? _defaults;
+
    /// <summary>Default provider name seeded for a fresh configuration.</summary>
    public const string DEFAULT_PROVIDER_NAME = "Local";
 
@@ -48,26 +51,64 @@ public sealed class NativeAgentSettings : ISettingsMigration
    /// </summary>
    public List<ProviderInfo> Providers { get; set; } = _NewDefaultProviders();
 
-   [Setting("Selected Provider", Help = "Name of the provider hosting the active model. Usually picked via the chat-view dropdown; editable here for direct configuration.")]
+   [Setting("Selected provider", Group = GROUP_MODEL, Order = 10,
+            Help = "Name of the provider hosting the active model. Usually picked via the chat-view dropdown; editable here for direct configuration.")]
    public string SelectedProvider { get; set; } = DEFAULT_PROVIDER_NAME;
 
-   [Setting("Selected Model", Help = "Wire id of the model used for new conversations, on the selected provider. Usually picked via the chat-view dropdown; editable here for direct configuration.")]
+   [Setting("Selected model", Group = GROUP_MODEL, Order = 20,
+            Help = "Wire id of the model used for new conversations, on the selected provider. Usually picked via the chat-view dropdown; editable here for direct configuration.")]
    public string SelectedModel { get; set; } = "";
 
-   [Setting("Override temperature",
+   [Setting("Subagent model", Group = GROUP_MODEL, Order = 30,
+            Help = "Wire id of the model used by start_read_subagent runs, looked up on the same provider as the session's model. Empty = use the session's model. Point this at a cheaper/faster model to cut subagent cost.")]
+   public string SubagentModel { get; set; } = "";
+
+   [Setting("Override temperature", Group = GROUP_GENERATION, Order = 40,
             Help = "When off, the provider picks the temperature for each request. Turn on to send the value below explicitly (including 0.0 for fully deterministic).")]
    public bool OverrideTemperature { get; set; } = false;
 
-   [Setting("Temperature",
+   [Setting("Temperature", Group = GROUP_GENERATION, Order = 50,
             Help = "Only used when 'Override temperature' is on. 0.0 = deterministic, 1.0 = creative.")]
    public float Temperature { get; set; } = 0.0f;
 
-   [Setting("Max Tokens", Help = "Per-turn output cap. 0 = provider default.")]
+   [Setting("Max tokens", Group = GROUP_GENERATION, Order = 60,
+            Help = "Per-turn output cap. 0 = provider default.")]
    public int MaxTokens { get; set; } = 0;
 
-   [Setting("Subagent model",
-            Help = "Wire id of the model used by start_read_subagent runs, looked up on the same provider as the session's model. Empty = use the session's model. Point this at a cheaper/faster model to cut subagent cost.")]
-   public string SubagentModel { get; set; } = "";
+   /// <summary>
+   /// Off by default: it lets the model keep itself running past one context
+   /// window without the user sending anything, which is the opposite of the
+   /// harness's human-in-the-loop default. Gates the start_new_session and
+   /// mark_long_horizon tools and the automatic continuation of a marked
+   /// session; read when a session's tool set is built and again when one of
+   /// the tools runs, so switching it off also stops a live session.
+   /// Was an application setting in earlier builds.
+   /// </summary>
+   [Setting("Allow long horizon", Group = GROUP_SESSIONS, Order = 70,
+            Help = "Model can start new sessions. When its context window runs low, the "
+                 + "model may hand the remaining work to a fresh session with a message it "
+                 + "writes on your behalf; the current session ends and stays resumable. A "
+                 + "session the model marked as long-horizon is also continued "
+                 + "automatically if it hits the context limit before handing over. "
+                 + "Applies to sessions started after the change.")]
+   public bool AllowLongHorizon { get; set; } = false;
+
+   /// <summary>
+   /// Raw semicolon-separated list; parsed by
+   /// <see cref="Skills.SkillStore.ProjectSkillsDirs"/>. One value for every
+   /// project, so one convention covers every repo. Absolute roots belong in
+   /// <see cref="SkillSearchPaths"/>. Was an application setting in earlier builds.
+   /// </summary>
+   [Setting("Project skill folders", Group = GROUP_SESSIONS, Order = 80,
+            Help = "Semicolon-separated folders, relative to the project root, that hold a "
+                 + "'skills' subfolder (e.g. .ai -> <project>\\.ai\\skills\\<name>\\SKILL.md). "
+                 + "On a name clash the earlier folder wins. The first folder is the one "
+                 + "'Create project skills folder' creates. Absolute paths are ignored.")]
+   public string ProjectSkillFolders { get; set; } = ".ai";
+
+   [Setting("Preserve audit trail across session deletion", Group = GROUP_PERMISSIONS, Order = 90,
+            Help = "When off (default), deleting a session also removes its entries from the project's permission audit log, and orphaned entries from sessions deleted out-of-band are cleaned up when the audit log viewer opens. Turn on to keep every entry forever — useful if you treat the audit log as a permanent record.")]
+   public bool PreserveAuditOnSessionDelete { get; set; } = false;
 
    /// <summary>
    /// Instructions prepended to every conversation. Curated to match the
@@ -81,14 +122,6 @@ public sealed class NativeAgentSettings : ISettingsMigration
    /// </summary>
    [JsonIgnore]
    public string SystemPrompt { get; set; } = DEFAULT_SYSTEM_PROMPT;
-
-   [Setting("Prompt Enter key",
-            Help = "How the prompt box treats Enter. 'Structured text' keeps Enter for new lines and sends with Shift+Enter — safer for multi-line prompts. 'Vibe coder' sends on Enter and inserts a new line with Shift+Enter, like most chat apps. Takes effect immediately, including in open sessions.")]
-   public PromptSubmitMode PromptSubmit { get; set; } = PromptSubmitMode.StructuredText;
-
-   [Setting("Preserve audit trail across session deletion",
-            Help = "When off (default), deleting a session also removes its entries from the project's permission audit log, and orphaned entries from sessions deleted out-of-band are cleaned up when the audit log viewer opens. Turn on to keep every entry forever — useful if you treat the audit log as a permanent record.")]
-   public bool PreserveAuditOnSessionDelete { get; set; } = false;
 
    /// <summary>
    /// Default context window in tokens for newly discovered or manually added

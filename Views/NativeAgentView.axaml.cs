@@ -878,7 +878,7 @@ public partial class NativeAgentView : UserControl
    // agent's settings POCO, so an open session picks the change up on the
    // next keystroke.
    private PromptSubmitMode _PromptSubmitMode() =>
-      _agent?.Settings.PromptSubmit ?? PromptSubmitMode.StructuredText;
+      AppSettingsStore.Current.Values.PromptSubmit;
 
    /// <summary>
    /// Re-state the Enter convention in the prompt placeholder and reset the

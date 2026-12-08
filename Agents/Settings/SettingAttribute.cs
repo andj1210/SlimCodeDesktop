@@ -38,6 +38,20 @@ public sealed class SettingAttribute : Attribute
    /// </summary>
    public string? OnlyOn { get; set; }
 
+   /// <summary>
+   /// Section the row is shown under; null = no section. Rows of one group
+   /// should be contiguous in <see cref="Order"/>: the settings page starts a
+   /// new heading whenever the group changes from one row to the next.
+   /// </summary>
+   public string? Group { get; set; }
+
+   /// <summary>
+   /// Position on the settings page, ascending; ties keep declaration order.
+   /// Explicit because reflection does not promise to return properties in
+   /// the order they are declared, and the page order is part of the design.
+   /// </summary>
+   public int Order { get; set; }
+
    public SettingAttribute(string label) { Label = label; }
 }
 

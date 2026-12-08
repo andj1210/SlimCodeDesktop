@@ -28,6 +28,9 @@ public sealed class AgentSettingsStore
    // Raw sections kept as JsonElement so we never lose data for agents that
    // aren't currently registered. Reserialized straight back on Save().
    private Dictionary<string, JsonElement> _byAgent = new();
+   // The sections as read from disk. Apply overwrites _byAgent with the
+   // re-serialized POCO, which no longer shows which keys were absent.
+   private Dictionary<string, JsonElement> _loaded = new();
 
    private static readonly JsonSerializerOptions _jsonOpts = new()
    {
@@ -47,7 +50,11 @@ public sealed class AgentSettingsStore
       {
          var json = File.ReadAllText(filePath);
          var doc = JsonSerializer.Deserialize<Root>(json, _jsonOpts);
-         if (doc?.Agents != null) s._byAgent = doc.Agents;
+         if (doc?.Agents != null)
+         {
+            s._byAgent = doc.Agents;
+            s._loaded  = new Dictionary<string, JsonElement>(doc.Agents);
+         }
       }
       catch { }
       return s;
@@ -130,6 +137,13 @@ public sealed class AgentSettingsStore
       _byAgent[agent.Id] = JsonSerializer.SerializeToElement(agent.SettingsObj, agent.SettingsType, _jsonOpts);
       Save();
    }
+
+   /// <summary>
+   /// The agent's section as it was read from disk at startup, before
+   /// <see cref="Apply"/> normalized it; default when it had none.
+   /// </summary>
+   public JsonElement LoadedSection(string agentId) =>
+      _loaded.TryGetValue(agentId, out var e) ? e : default;
 
    private sealed class Root
    {

@@ -166,6 +166,9 @@ public partial class MainWindow : Window
       // Pre-apply settings to all known agents so option defaults exist on
       // first run even before the user opens the config view.
       foreach (var a in AgentRegistry.All) _settingsStore.Apply(a);
+      // Keeps the user's values for settings that moved between the app and
+      // the agent settings file. No-op after the first start of this build.
+      SettingsRelocation.Run(_appSettings, _settingsStore);
       _settingsStore.Save();
       _appSettings.Save();
       RebuildSidebar();

@@ -19,6 +19,14 @@ public sealed class AppSettingsStore
    private readonly string _filePath;
    public AppSettings Values { get; private set; } = new();
 
+   /// <summary>
+   /// The settings file as it was read at startup (default when there was
+   /// none or it did not parse), so <see cref="SettingsRelocation"/> can carry
+   /// over keys that have since moved to the agent settings. The next
+   /// <see cref="Save"/> drops those keys from disk; this copy does not change.
+   /// </summary>
+   public JsonElement LoadedRaw { get; private set; }
+
    private static readonly JsonSerializerOptions _jsonOpts = new()
    {
       PropertyNameCaseInsensitive = true,
@@ -47,6 +55,8 @@ public sealed class AppSettingsStore
       {
          var json = File.ReadAllText(filePath);
          s.Values = JsonSerializer.Deserialize<AppSettings>(json, _jsonOpts) ?? new AppSettings();
+         using (var doc = JsonDocument.Parse(json))
+            s.LoadedRaw = doc.RootElement.Clone();
       }
       catch { }
       return s;

@@ -19,7 +19,7 @@ namespace SlimCodeDesktop.Agents.Native.Skills;
 ///   2. Extra    — built-in vendor roots (<c>%USERPROFILE%\.claude\skills</c>,
 ///                 <c>%USERPROFILE%\.qwen\skills</c>) plus user-configured roots
 ///   3. Project  — <c>&lt;project&gt;\&lt;folder&gt;\skills</c> for each folder in
-///                 <see cref="AppSettings.ProjectSkillFolders"/> (default
+///                 <see cref="NativeAgentSettings.ProjectSkillFolders"/> (default
 ///                 <c>.ai</c>; git-shareable). Earlier folders win among themselves.
 ///
 /// On a name clash the higher layer wins, so a project-local skill shadows a
@@ -91,7 +91,7 @@ public static class SkillStore
 
    /// <summary>
    /// <c>&lt;project&gt;\&lt;folder&gt;\skills</c> for every entry of
-   /// <see cref="AppSettings.ProjectSkillFolders"/>, in configured order.
+   /// <see cref="NativeAgentSettings.ProjectSkillFolders"/>, in configured order.
    /// Blank, duplicate and absolute entries are dropped — this setting is
    /// strictly project-relative; absolute roots belong in SkillSearchPaths.
    /// </summary>
@@ -99,7 +99,7 @@ public static class SkillStore
    {
       if (string.IsNullOrWhiteSpace(projectPath)) return Array.Empty<string>();
 
-      var raw  = AppSettingsStore.Current.Values.ProjectSkillFolders ?? "";
+      var raw  = NativeAgentSettings.Current.ProjectSkillFolders ?? "";
       var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
       var dirs = new List<string>();
       foreach (var part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

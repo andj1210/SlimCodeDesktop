@@ -210,8 +210,20 @@ public partial class MainWindow
       }
       else
       {
+         // A heading wherever the group changes; rows without a group get none.
+         string? group = null;
+         bool first = true;
          foreach (var desc in opts)
+         {
+            if (desc.Group != null && desc.Group != group)
+            {
+               if (!first) panel.Children.Add(_SectionSeparator());
+               panel.Children.Add(_SectionHeading(desc.Group));
+            }
+            group = desc.Group;
+            first = false;
             panel.Children.Add(BuildOptionRow(instance, desc, v => writer(desc, v)));
+         }
       }
 
       if (extraSection != null)
@@ -318,31 +330,78 @@ public partial class MainWindow
          Margin = new Thickness(0, 0, 0, 16),
       });
 
+      // Each group's rows sit under the section they belong to: the model
+      // choices under the provider catalog, the audit switch under the
+      // permission editor. Rows of any other group follow at the end, so a
+      // new [Setting] never goes missing from the page.
+      var shown = new HashSet<SettingDescriptor>();
+      void AddRows(string wanted)
+      {
+         foreach (var desc in na.Options)
+         {
+            if (desc.Group != wanted) continue;
+            var captured = desc;
+            panel.Children.Add(BuildOptionRow(na.SettingsObj, captured, v => _settingsStore.Set(na, captured, v)));
+            shown.Add(desc);
+         }
+      }
+
       panel.Children.Add(BuildNativeAgentModelSection(na));
+      panel.Children.Add(_RowsGap());
+      AddRows(Agents.Native.NativeAgentSettings.GROUP_MODEL);
 
-      panel.Children.Add(new Border
-      {
-         Height = 1,
-         Background = ThemeBrushes.BorderColor,
-         Margin = new Thickness(0, 16, 0, 16),
-         HorizontalAlignment = HorizontalAlignment.Stretch,
-      });
+      panel.Children.Add(_SectionSeparator());
+      panel.Children.Add(_SectionHeading(Agents.Native.NativeAgentSettings.GROUP_GENERATION));
+      AddRows(Agents.Native.NativeAgentSettings.GROUP_GENERATION);
 
+      panel.Children.Add(_SectionSeparator());
+      panel.Children.Add(_SectionHeading(Agents.Native.NativeAgentSettings.GROUP_SESSIONS));
+      AddRows(Agents.Native.NativeAgentSettings.GROUP_SESSIONS);
+
+      panel.Children.Add(_SectionSeparator());
       panel.Children.Add(BuildNativeAgentPermissionsSection());
+      panel.Children.Add(_RowsGap());
+      AddRows(Agents.Native.NativeAgentSettings.GROUP_PERMISSIONS);
 
-      panel.Children.Add(new Border
-      {
-         Height = 1,
-         Background = ThemeBrushes.BorderColor,
-         Margin = new Thickness(0, 16, 0, 16),
-         HorizontalAlignment = HorizontalAlignment.Stretch,
-      });
-
+      string? group = null;
       foreach (var desc in na.Options)
-         panel.Children.Add(BuildOptionRow(na.SettingsObj, desc, v => _settingsStore.Set(na, desc, v)));
+      {
+         if (shown.Contains(desc)) continue;
+         if (desc.Group != group)
+         {
+            panel.Children.Add(_SectionSeparator());
+            if (desc.Group != null) panel.Children.Add(_SectionHeading(desc.Group));
+         }
+         group = desc.Group;
+         var captured = desc;
+         panel.Children.Add(BuildOptionRow(na.SettingsObj, captured, v => _settingsStore.Set(na, captured, v)));
+      }
 
       return new ScrollViewer { Content = panel };
    }
+
+   // Heading above a group of setting rows; same look as "Storage location".
+   private static TextBlock _SectionHeading(string text) => new()
+   {
+      Text       = text,
+      FontSize   = 13,
+      FontWeight = FontWeight.SemiBold,
+      Foreground = ThemeBrushes.TextPrimary,
+      Margin     = new Thickness(0, 0, 0, 10),
+   };
+
+   // Rule between two sections. Comes after setting rows, which already end
+   // in a 14px margin, so it adds little space above.
+   private static Border _SectionSeparator() => new()
+   {
+      Height              = 1,
+      Background          = ThemeBrushes.BorderColor,
+      Margin              = new Thickness(0, 2, 0, 16),
+      HorizontalAlignment = HorizontalAlignment.Stretch,
+   };
+
+   // Space between a hand-built section (ending in a button) and setting rows.
+   private static Control _RowsGap() => new Border { Height = 16 };
 
    // Global permission editor entry point. Project-level permissions and
    // the audit log are reached from the chat view (they need the project
@@ -351,13 +410,7 @@ public partial class MainWindow
    {
       var section = new StackPanel { Spacing = 8 };
 
-      section.Children.Add(new TextBlock
-      {
-         Text       = "Permissions",
-         FontSize   = 12,
-         FontWeight = FontWeight.SemiBold,
-         Foreground = ThemeBrushes.TextPrimary,
-      });
+      section.Children.Add(_SectionHeading(Agents.Native.NativeAgentSettings.GROUP_PERMISSIONS));
 
       section.Children.Add(new TextBlock
       {
@@ -409,13 +462,7 @@ public partial class MainWindow
    {
       var section = new StackPanel { Spacing = 8 };
 
-      section.Children.Add(new TextBlock
-      {
-         Text       = "Providers & models",
-         FontSize   = 12,
-         FontWeight = FontWeight.SemiBold,
-         Foreground = ThemeBrushes.TextPrimary,
-      });
+      section.Children.Add(_SectionHeading("Providers & models"));
 
       section.Children.Add(new TextBlock
       {

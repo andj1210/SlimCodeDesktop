@@ -38,13 +38,21 @@ public sealed class SettingDescriptor
    /// <summary>Upper bound. Null if unset.</summary>
    public int? Max { get; }
 
+   /// <summary>Section heading the row belongs under; null = none.</summary>
+   public string? Group { get; }
+
+   /// <summary>Sort key on the settings page (see <see cref="SettingAttribute.Order"/>).</summary>
+   public int Order { get; }
+
    internal SettingDescriptor(
       PropertyInfo p, string label, string? help, bool multiline,
       IReadOnlyList<SettingChoice>? choices,
-      int increment, IReadOnlyList<int>? suggestions, int? min, int? max)
+      int increment, IReadOnlyList<int>? suggestions, int? min, int? max,
+      string? group, int order)
    {
       Property = p; Label = label; Help = help; Multiline = multiline; Choices = choices;
       Increment = increment; Suggestions = suggestions; Min = min; Max = max;
+      Group = group; Order = order;
    }
 
    public object? GetValue(object instance) => Property.GetValue(instance);
@@ -87,8 +95,16 @@ public static class SettingsReflector
          IReadOnlyList<int>? suggestions = attr.Suggestions is { Length: > 0 } s ? s : null;
 
          list.Add(new SettingDescriptor(p, attr.Label, attr.Help, attr.Multiline, choices,
-                                        attr.Increment, suggestions, min, max));
+                                        attr.Increment, suggestions, min, max,
+                                        attr.Group, attr.Order));
       }
+      // Order first; the metadata token stands in for declaration order on
+      // ties, since GetProperties itself guarantees no order at all.
+      list.Sort((a, b) =>
+      {
+         int c = a.Order.CompareTo(b.Order);
+         return c != 0 ? c : a.Property.MetadataToken.CompareTo(b.Property.MetadataToken);
+      });
       return list;
    }
 }

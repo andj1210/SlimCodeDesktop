@@ -85,10 +85,10 @@ public partial class NativeAgentView
 
    // -- tool wiring --------------------------------------------------------------
 
-   private static bool _LongHorizonAllowed() => AppSettingsStore.Current.Values.AllowLongHorizon;
+   private static bool _LongHorizonAllowed() => NativeAgentSettings.Current.AllowLongHorizon;
 
    /// <summary>
-   /// Add start_new_session and mark_long_horizon when the application
+   /// Add start_new_session and mark_long_horizon when the agent
    /// setting allows them. Registered for the permission editor's tool list
    /// as well, so their policy can be set there. True when they were added.
    /// </summary>
@@ -137,7 +137,7 @@ public partial class NativeAgentView
       if (!_LongHorizonAllowed())
          return ToolResult.Error(
             "starting new sessions has been switched off by the user ('Allow long " +
-            "horizon' in the application settings). Continue in this session.");
+            "horizon' in the agent settings). Continue in this session.");
 
       var loop      = _loop;
       var sessionId = _sessionId;
@@ -172,7 +172,7 @@ public partial class NativeAgentView
       if (!_LongHorizonAllowed())
          return ToolResult.Error(
             "long-horizon sessions have been switched off by the user ('Allow long " +
-            "horizon' in the application settings).");
+            "horizon' in the agent settings).");
 
       _longHorizon     = enabled;
       _longHorizonGoal = enabled ? goal : null;

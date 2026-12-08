@@ -11,7 +11,7 @@ public enum SkillSource
 {
    Global  = 0,   // %APPDATA%\SlimCode\<profile>\skills
    Extra   = 1,   // user-configured extra search roots
-   Project = 2,   // <project>\<folder>\skills, per AppSettings.ProjectSkillFolders (wins on a name clash)
+   Project = 2,   // <project>\<folder>\skills, per NativeAgentSettings.ProjectSkillFolders (wins on a name clash)
    Intrinsic = 3, // built into the app (IntrinsicSkills); lowest precedence, any on-disk skill shadows it
 }
 

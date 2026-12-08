@@ -87,7 +87,7 @@ A desktop GUI host for **SlimCode Agent**, an in-process LLM coding agent that t
 | `WriteFileTool` / `EditFileTool` | Atomic write. |
 | `BashTool` | `cmd.exe /c …`. **Not** path-sandboxed (gated only by permission category). |
 | `ContextUsageTool.cs` | `context_usage`, no arguments. Reports `AgentLoop.GetContextUsage()` (last provider-reported prompt + completion, plus a character estimate for what was appended since) against the catalog's `ContextWindow`. One instance per loop, built with a probe closing over it; subagent loops get their own. Always registered. |
-| `StartNewSessionTool.cs` / `MarkLongHorizonTool.cs` | Long-horizon tools, registered only while `AppSettings.AllowLongHorizon` is on and only for a session's own loop. See "Long-horizon sessions" below. |
+| `StartNewSessionTool.cs` / `MarkLongHorizonTool.cs` | Long-horizon tools, registered only while `NativeAgentSettings.AllowLongHorizon` is on and only for a session's own loop. See "Long-horizon sessions" below. |
 | `SetTasksTool.cs` | **New**. Replaces the markdown-fenced ```tasks``` convention. Full-replace semantics: model sends the complete list each call; arguments are `[{text, status}]` with status enum `pending|in_progress|completed|cancelled`. Category=Read so the gate auto-allows. Constructor takes an `Action<IReadOnlyList<TaskItem>>` callback closing over `TaskListPanel.SetTasks`. Magenta in `ToolCallCard.ToolNameBrush`. |
 
 **`Agents/Native/Mcp/`** — MCP client (hand-rolled; no NuGet dependency)
@@ -177,7 +177,7 @@ A desktop GUI host for **SlimCode Agent**, an in-process LLM coding agent that t
 
 ### Long-horizon sessions (`NativeAgentView.LongHorizon.cs`)
 
-- Gate: `AppSettings.AllowLongHorizon` (off by default). Read when the tool registry is built and again when a tool body runs.
+- Gate: `NativeAgentSettings.AllowLongHorizon` (off by default). Read when the tool registry is built and again when a tool body runs.
 - **Handoff:** `start_new_session(message, title?)` only records a `HandoffRequest` (loop thread) and returns a result with `ToolResult.EndsTurn`. The loop finishes the current block of tool calls and returns with `FinishReason.Stop` instead of making another request, so history stays well-formed and a later user message continues the session. `_RunTurn` then calls `_AfterRunLongHorizon`, which carries the request out on the UI thread: `Reset()` + `_SendTurn(message, origin)`. Not started after a cancel or a failed run.
 - **The continuation takes over the view** (same tab, works detached). `SessionOrigin` travels through `_SendTurn` into `EnsureNewSession`, which writes the lineage into the meta record (`parentSessionId`, `forkKind` = `handoff` / `depleted`), the inherited title (`Name (part N)`), the parent's session grants (`perm` records + gate seed) and the long-horizon mark. Mode, model and reasoning level carry over.
 - **Mark:** `mark_long_horizon(goal, enabled?)` sets `_longHorizon` / `_longHorizonGoal` and appends a `longHorizon` record (last one wins; restored by resume, carried by forks).
