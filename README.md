@@ -175,6 +175,8 @@ The online application update check in the about page happens only on the user's
 2. **Add it as a provider** in **Providers & models**: a name, the endpoint URL,
    and an API key if needed. Models can be discovered from the endpoint.
 3. **Setup Model Parameters**, i.e. supported context length and reasoning modes.
+   For llama.cpp and llama-swap, *Auto-detect context window* on the provider
+   reads the context size the server runs with and keeps it up to date.
 4. **Add a project** (**Add Project…** in the sidebar) and pick its folder.
 5. **Open Project setup** and add your **build** and **test** steps. Use
    *Test in terminal* to check them before the model does.

@@ -34,8 +34,6 @@ public enum PromptSubmitMode
 ///
 /// Settings files written by older builds carry keys that no longer exist;
 /// the deserializer ignores unknown properties, and the next save drops them.
-/// Keys that moved to the agent settings are carried over once by
-/// <see cref="SettingsRelocation"/>.
 /// </summary>
 public sealed class AppSettings
 {

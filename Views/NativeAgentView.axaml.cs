@@ -666,6 +666,8 @@ public partial class NativeAgentView : UserControl
       _loopModelId  = _selModel;
       _loopProvider = _selProvider;
       WireEvents(loop);
+      // One context-window lookup per session (see NativeAgentView.ContextProbe).
+      _ArmContextProbe();
       return loop;
    }
 

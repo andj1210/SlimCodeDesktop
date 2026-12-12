@@ -199,6 +199,11 @@ public partial class NativeAgentView
                       + " completion=" + usage.CompletionTokens);
          });
 
+      // -- context-window lookup ---------------------------------------------
+      // Claims the session's one lookup at the first streamed token, on the
+      // loop thread (see NativeAgentView.ContextProbe).
+      loop.PhaseChanged += (phase, _) => _OnPhaseForContextProbe(loop, phase);
+
       // -- statistics -------------------------------------------------------
       // Closed phases of the run in flight arrive with every transition; the
       // open one grows on the bar's own clock until the next transition.

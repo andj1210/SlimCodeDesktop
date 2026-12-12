@@ -35,6 +35,14 @@ public sealed class ProviderInfo
    /// </summary>
    public bool AutoTitleSessions { get; set; }
 
+   /// <summary>
+   /// Read the running server's context size (llama.cpp / llama-swap report
+   /// it as <c>meta.n_ctx</c> in /v1/models) once per session and write it
+   /// into the model's <see cref="ModelInfo.ContextWindow"/> when it differs.
+   /// See <see cref="OpenAiCompatClient.TryGetContextWindowAsync"/>.
+   /// </summary>
+   public bool AutoDetectContext { get; set; }
+
    /// <summary>The model matching <paramref name="modelId"/>, or null.</summary>
    public ModelInfo? FindModel(string? modelId)
    {

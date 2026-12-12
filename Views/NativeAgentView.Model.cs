@@ -137,6 +137,10 @@ public partial class NativeAgentView
       _loopModelId  = newModel;
       _loopProvider = newProvider;
 
+      // A different model is a different catalog entry: allow it its own
+      // context-window lookup at the next streamed token.
+      _ArmContextProbe();
+
       // Re-resolve against the model now in play. Without this the loop keeps
       // the previous model's spec and can send it a level its template does
       // not list, which fails the request outright rather than degrading.

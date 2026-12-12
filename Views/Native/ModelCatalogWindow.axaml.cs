@@ -57,6 +57,7 @@ public partial class ModelCatalogWindow : Window
          ApiKey  = p.ApiKey,
          Models  = new List<ModelInfo>(),
          AutoTitleSessions = p.AutoTitleSessions,
+         AutoDetectContext = p.AutoDetectContext,
       };
       foreach (var m in p.Models)
       {
@@ -222,6 +223,7 @@ public partial class ModelCatalogWindow : Window
       var body = new StackPanel { Spacing = 4 };
       body.Children.Add(headerRow);
       body.Children.Add(_BuildAutoTitleRow(provider));
+      body.Children.Add(_BuildAutoDetectContextRow(provider));
       body.Children.Add(modelsPanel);
 
       return new Border
@@ -265,6 +267,45 @@ public partial class ModelCatalogWindow : Window
          Orientation = Orientation.Horizontal,
          Margin      = new Thickness(12, 2, 0, 0),
          Children    = { chk },
+      };
+   }
+
+   /// <summary>
+   /// Provider-level opt-in for reading the context size the server actually
+   /// runs with. Only llama.cpp and llama-swap report it; on any other
+   /// endpoint the lookup finds nothing and changes nothing.
+   /// </summary>
+   private Control _BuildAutoDetectContextRow(ProviderInfo provider)
+   {
+      var chk = new CheckBox
+      {
+         Content    = "Auto-detect context window",
+         IsChecked  = provider.AutoDetectContext,
+         Foreground = ThemeBrushes.TextPrimary,
+         FontSize   = 11,
+         VerticalAlignment = VerticalAlignment.Center,
+      };
+      ToolTip.SetTip(chk,
+         "Once per session, when the first reply starts streaming (the model is loaded by "
+         + "then), read the context size the server runs with (meta.n_ctx in /v1/models) "
+         + "and set the model's context window to it if they differ. Also after switching "
+         + "the model. Taken as the context of one slot.");
+      chk.IsCheckedChanged += (_, _) => provider.AutoDetectContext = chk.IsChecked == true;
+
+      var hint = new TextBlock
+      {
+         Text       = "llama.cpp & llama-swap",
+         Foreground = ThemeBrushes.TextMuted,
+         FontSize   = 11,
+         Margin     = new Thickness(6, 0, 0, 0),
+         VerticalAlignment = VerticalAlignment.Center,
+      };
+
+      return new StackPanel
+      {
+         Orientation = Orientation.Horizontal,
+         Margin      = new Thickness(12, 0, 0, 0),
+         Children    = { chk, hint },
       };
    }
 

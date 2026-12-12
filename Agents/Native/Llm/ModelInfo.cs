@@ -10,8 +10,9 @@ namespace SlimCodeDesktop.Agents.Native.Llm;
 /// <summary>
 /// One model entry in the user's catalog. <see cref="Id"/> is the wire name
 /// passed in the chat-completion request. <see cref="ContextWindow"/> is
-/// user-supplied — the OpenAI /v1/models endpoint generally does not report
-/// it reliably, and llama.cpp's response only carries the id.
+/// user-supplied: the OpenAI /v1/models endpoint does not report it. llama.cpp
+/// and llama-swap do (<c>meta.n_ctx</c>), and a provider with
+/// <see cref="ProviderInfo.AutoDetectContext"/> on writes it here once per session.
 /// </summary>
 public sealed class ModelInfo
 {
