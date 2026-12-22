@@ -6,6 +6,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Llm.Discovery;
+using Ajsw.Agentic.Llm.OpenAi;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -15,7 +17,6 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using SlimCodeDesktop.Agents;
-using SlimCodeDesktop.Agents.Settings;
 using SlimCodeDesktop.Core;
 using SlimCodeDesktop.Themes;
 using SlimCodeDesktop.Views.Native.Controls;
@@ -445,7 +446,7 @@ public partial class MainWindow
       // Exact match only: ResolveProvider falls back to the first configured
       // provider, which would aim a recorded model id at an unrelated
       // endpoint. Better to fall back to the selected pair as a pair.
-      Agents.Native.Llm.ProviderInfo? prov = null;
+      ProviderInfo? prov = null;
       foreach (var p in s.Providers)
          if (string.Equals(p.Name, provider, StringComparison.OrdinalIgnoreCase)) { prov = p; break; }
 
@@ -461,7 +462,7 @@ public partial class MainWindow
       }
 
       var titler = new Agents.Native.Sessions.SessionTitler(
-         new Agents.Native.Llm.OpenAiCompatClient(
+         new OpenAiCompatClient(
             prov.BaseUrl, string.IsNullOrWhiteSpace(prov.ApiKey) ? null : prov.ApiKey),
          model!,
          prov.FindModel(model)?.Reasoning.OffKwargs);

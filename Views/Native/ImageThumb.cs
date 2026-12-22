@@ -3,6 +3,8 @@
 
 using System;
 using System.IO;
+using Ajsw.Agentic.Chat;
+using Ajsw.Agentic.Tools.Documents;
 using Avalonia.Media.Imaging;
 using SlimCodeDesktop.Agents.Native;
 

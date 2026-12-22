@@ -23,8 +23,8 @@
     publish, including the Windows artifacts. That is the intent -- fix it or
     pass -Runtimes win-x64 to deliberately skip it.
 
-    Before anything is published, the unit tests (Tests\SlimCodeDesktop.Tests)
-    run once per requested target OS that matches the build host -- tests can
+    Before anything is published, the unit tests (Tests\SlimCodeDesktop.Tests
+    and Tests\Ajsw.Agentic.Tests) run once per requested target OS that matches the build host -- tests can
     be cross-compiled but not cross-run. On a Windows host that means the
     Windows tests only; the Linux tests (path semantics differ: case,
     separators, rooting) need a Linux host or CI runner. A failing test aborts
@@ -61,7 +61,10 @@ $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
 
 $projectName = "SlimCodeDesktop"
 $projectFile = Join-Path $PSScriptRoot "$projectName.csproj"
-$testProject = Join-Path $PSScriptRoot "Tests\$projectName.Tests\$projectName.Tests.csproj"
+$testProjects = @(
+    (Join-Path $PSScriptRoot "Tests\$projectName.Tests\$projectName.Tests.csproj"),
+    (Join-Path $PSScriptRoot "Tests\Ajsw.Agentic.Tests\Ajsw.Agentic.Tests.csproj")
+)
 $distDir     = Join-Path $PSScriptRoot "dist"
 
 # The OS this script runs on, in $(TargetOS) terms. $IsLinux only exists in
@@ -258,14 +261,16 @@ function Invoke-UnitTests {
             continue
         }
 
-        Write-Host "=== unit tests  (TargetOS=$os) ===" -ForegroundColor Magenta
-        dotnet test $testProject `
-            -c $Configuration `
-            -p:TargetOS=$os
-        if ($LASTEXITCODE -ne 0) {
-            throw "Unit tests ($os) failed with exit code $LASTEXITCODE -- nothing was published."
+        foreach ($testProject in $testProjects) {
+            Write-Host "=== unit tests  $(Split-Path $testProject -Leaf)  (TargetOS=$os) ===" -ForegroundColor Magenta
+            dotnet test $testProject `
+                -c $Configuration `
+                -p:TargetOS=$os
+            if ($LASTEXITCODE -ne 0) {
+                throw "Unit tests ($os) failed with exit code $LASTEXITCODE -- nothing was published."
+            }
+            Write-Host ""
         }
-        Write-Host ""
     }
 }
 

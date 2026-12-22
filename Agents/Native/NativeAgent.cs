@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System;
-using SlimCodeDesktop.Agents.Settings;
 
 namespace SlimCodeDesktop.Agents.Native;
 

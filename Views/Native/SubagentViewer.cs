@@ -3,6 +3,11 @@
 
 using System;
 using System.Collections.Generic;
+using Ajsw.Agentic.Chat;
+using Ajsw.Agentic.Llm;
+using Ajsw.Agentic.Llm.Reasoning;
+using Ajsw.Agentic.Subagents;
+using Ajsw.Agentic.Tools;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -10,9 +15,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using SlimCodeDesktop.Agents.Native;
-using SlimCodeDesktop.Agents.Native.Llm;
 using SlimCodeDesktop.Agents.Native.Sessions;
-using SlimCodeDesktop.Agents.Native.Tools;
 using SlimCodeDesktop.Themes;
 
 namespace SlimCodeDesktop.Views.Native;
@@ -215,7 +218,7 @@ public sealed class SubagentViewer : UserControl
 
          switch (role)
          {
-            case SlimCodeDesktop.Agents.Native.ChatRole.Assistant:
+            case ChatRole.Assistant:
                if (!string.IsNullOrEmpty(r.Content) || !string.IsNullOrEmpty(r.ReasoningContent))
                {
                   var bubble = new AssistantBubble();
@@ -252,7 +255,7 @@ public sealed class SubagentViewer : UserControl
                lastPrompt  = r.PromptTokens ?? lastPrompt;
                break;
 
-            case SlimCodeDesktop.Agents.Native.ChatRole.Tool:
+            case ChatRole.Tool:
                if (!string.IsNullOrEmpty(r.ToolCallId) &&
                    _cards.TryGetValue(r.ToolCallId!, out var match))
                {

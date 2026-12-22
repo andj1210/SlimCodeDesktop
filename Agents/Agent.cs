@@ -3,7 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-using SlimCodeDesktop.Agents.Settings;
+using Ajsw.Agentic.Settings;
 
 namespace SlimCodeDesktop.Agents;
 

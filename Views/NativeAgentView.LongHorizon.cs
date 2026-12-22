@@ -6,12 +6,16 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Chat;
+using Ajsw.Agentic.Llm;
+using Ajsw.Agentic.LongHorizon;
+using Ajsw.Agentic.Loop;
+using Ajsw.Agentic.Permissions;
+using Ajsw.Agentic.Tools;
 
 using SlimCodeDesktop.Agents.Native;
-using SlimCodeDesktop.Agents.Native.Llm;
 using SlimCodeDesktop.Agents.Native.Permissions;
 using SlimCodeDesktop.Agents.Native.Sessions;
-using SlimCodeDesktop.Agents.Native.Tools;
 using SlimCodeDesktop.Core;
 using SlimCodeDesktop.Views.Native;
 

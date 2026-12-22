@@ -5,9 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Ajsw.Agentic.Llm;
 using Avalonia.Controls;
 using Avalonia.Media;
-using SlimCodeDesktop.Agents.Native.Llm;
 using SlimCodeDesktop.Themes;
 
 namespace SlimCodeDesktop.Views.Native;

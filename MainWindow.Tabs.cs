@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using Ajsw.Agentic.Subagents;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -46,7 +47,7 @@ public partial class MainWindow
       public Control          Content     = null!;
       public NativeAgentView? Session;
       public SubagentViewer?  Viewer;
-      public Agents.Native.SubagentRun? Run;
+      public SubagentRun? Run;
       public NativeTab?       Parent;
 
       /// <summary>
@@ -248,7 +249,7 @@ public partial class MainWindow
    /// run. Deliberately NOT focused — the user stays in the parent session
    /// watching the tool card; the tab is there to peek into.
    /// </summary>
-   private void OpenSubagentTab(NativeTab parent, Agents.Native.SubagentRun run)
+   private void OpenSubagentTab(NativeTab parent, SubagentRun run)
    {
       if (!_IsLiveTab(parent)) return; // parent closed in the interim
 
@@ -624,7 +625,7 @@ public partial class MainWindow
    /// when hidden. No-op if the viewer no longer exists (can only happen
    /// after its session closed — and the card's button dies with it).
    /// </summary>
-   private void _FocusSubagentTab(NativeTab parent, Agents.Native.SubagentRun run)
+   private void _FocusSubagentTab(NativeTab parent, SubagentRun run)
    {
       foreach (var t in _nativeTabs)
          if (ReferenceEquals(t.Run, run))

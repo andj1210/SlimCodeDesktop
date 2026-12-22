@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Ajsw.Agentic.Permissions;
 using SlimCodeDesktop.Agents.Native.Sessions;
 using SlimCodeDesktop.Core;
 
@@ -17,7 +18,7 @@ namespace SlimCodeDesktop.Agents.Native.Permissions;
 /// Missing file = empty policy (every tool resolves to Prompt at this layer).
 /// The slug is the same one used by <see cref="TranscriptStore.ProjectSlug"/>.
 /// </summary>
-public sealed class ProjectPolicyStore
+public sealed class ProjectPolicyStore : IPolicyStore
 {
    private ProjectPolicyStore(string filePath, PermissionPolicy policy)
    {

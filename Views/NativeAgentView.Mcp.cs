@@ -6,6 +6,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Llm;
+using Ajsw.Agentic.Mcp;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -19,12 +21,9 @@ using SlimCodeDesktop.Themes;
 
 using SlimCodeDesktop.Agents.Native;
 using SlimCodeDesktop.Agents.Native.Config;
-using SlimCodeDesktop.Agents.Native.Llm;
-using SlimCodeDesktop.Agents.Native.Mcp;
 using SlimCodeDesktop.Agents.Native.Permissions;
 using SlimCodeDesktop.Agents.Native.Sessions;
 using SlimCodeDesktop.Agents.Native.Skills;
-using SlimCodeDesktop.Agents.Native.Tools;
 using SlimCodeDesktop.Core;
 using SlimCodeDesktop.Views.Native;
 using SkiaSharp;
@@ -79,7 +78,7 @@ public partial class NativeAgentView
          if (s == null || !s.Enabled) continue;
          // A clone: the session must keep talking to the server it was built
          // with even if the user edits the config mid-conversation.
-         var handle = new McpServerHandle(s.Clone(), _projectPath!);
+         var handle = new McpServerHandle(s.Clone(), _projectPath!, AgenticHost.McpClient);
          handle.SetLogSink((name, line) => UiPost(() => SetStatus("mcp " + name + ": " + line)));
          handle.StatusChanged += _ => UiPost(_RefreshMcpStatus);
          handle.ToolsChanged  += h => UiPost(() => _OnMcpToolsChanged(h));

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System;
+using Ajsw.Agentic.Permissions;
+using Ajsw.Agentic.Tools;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;

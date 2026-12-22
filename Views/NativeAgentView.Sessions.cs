@@ -6,6 +6,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Chat;
+using Ajsw.Agentic.Llm.Discovery;
+using Ajsw.Agentic.Llm.OpenAi;
+using Ajsw.Agentic.Llm.Reasoning;
+using Ajsw.Agentic.Loop;
+using Ajsw.Agentic.Loop.TaskList;
+using Ajsw.Agentic.Permissions;
+using Ajsw.Agentic.Tools;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -19,12 +27,9 @@ using SlimCodeDesktop.Themes;
 
 using SlimCodeDesktop.Agents.Native;
 using SlimCodeDesktop.Agents.Native.Config;
-using SlimCodeDesktop.Agents.Native.Llm;
-using SlimCodeDesktop.Agents.Native.Mcp;
 using SlimCodeDesktop.Agents.Native.Permissions;
 using SlimCodeDesktop.Agents.Native.Sessions;
 using SlimCodeDesktop.Agents.Native.Skills;
-using SlimCodeDesktop.Agents.Native.Tools;
 using SlimCodeDesktop.Core;
 using SlimCodeDesktop.Views.Native;
 using SkiaSharp;
@@ -627,7 +632,7 @@ public partial class NativeAgentView
              arr.ValueKind != System.Text.Json.JsonValueKind.Array)
             return;
 
-         var items = new List<TaskListPanel.TaskItem>(arr.GetArrayLength());
+         var items = new List<TaskItem>(arr.GetArrayLength());
          foreach (var el in arr.EnumerateArray())
          {
             if (el.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
@@ -637,19 +642,19 @@ public partial class NativeAgentView
                           : "";
             if (string.IsNullOrWhiteSpace(text)) continue;
 
-            var status = TaskListPanel.Status.Pending;
+            var status = TaskItemStatus.Pending;
             if (el.TryGetProperty("status", out var s) &&
                 s.ValueKind == System.Text.Json.JsonValueKind.String)
             {
                status = (s.GetString() ?? "").ToLowerInvariant() switch
                {
-                  "completed"   => TaskListPanel.Status.Completed,
-                  "in_progress" => TaskListPanel.Status.InProgress,
-                  "cancelled"   => TaskListPanel.Status.Cancelled,
-                  _             => TaskListPanel.Status.Pending,
+                  "completed"   => TaskItemStatus.Completed,
+                  "in_progress" => TaskItemStatus.InProgress,
+                  "cancelled"   => TaskItemStatus.Cancelled,
+                  _             => TaskItemStatus.Pending,
                };
             }
-            items.Add(new TaskListPanel.TaskItem(status, text));
+            items.Add(new TaskItem(status, text));
          }
          if (items.Count > 0) TaskPanel.SetTasks(items);
       }

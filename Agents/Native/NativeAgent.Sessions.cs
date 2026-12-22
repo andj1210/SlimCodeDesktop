@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Ajsw.Agentic.Chat;
+using Ajsw.Agentic.Permissions;
 using SlimCodeDesktop.Agents.Native.Permissions;
 using SlimCodeDesktop.Agents.Native.Sessions;
 

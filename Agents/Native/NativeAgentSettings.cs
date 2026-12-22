@@ -5,8 +5,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using SlimCodeDesktop.Agents.Native.Llm;
-using SlimCodeDesktop.Agents.Settings;
+using Ajsw.Agentic.Llm.Discovery;
+using Ajsw.Agentic.Loop;
+using Ajsw.Agentic.Mcp;
+using Ajsw.Agentic.Settings;
+using Ajsw.Agentic.Skills;
+using Ajsw.Agentic.Subagents;
+using Ajsw.Agentic.Tools;
+using Ajsw.Agentic.Tools.Shell;
 
 namespace SlimCodeDesktop.Agents.Native;
 
@@ -95,7 +101,7 @@ public sealed class NativeAgentSettings : ISettingsMigration
 
    /// <summary>
    /// Raw semicolon-separated list; parsed by
-   /// <see cref="Skills.SkillStore.ProjectSkillsDirs"/>. One value for every
+   /// <see cref="SkillStore.ProjectSkillsDirs"/>. One value for every
    /// project, so one convention covers every repo. Absolute roots belong in
    /// <see cref="SkillSearchPaths"/>. Was an application setting in earlier builds.
    /// </summary>
@@ -490,8 +496,8 @@ public sealed class NativeAgentSettings : ISettingsMigration
       string projectPath,
       System.DateTime startedLocal,
       AgentMode initialMode = AgentMode.Plan,
-      System.Collections.Generic.IReadOnlyList<Skills.SkillInfo>? skills = null,
-      System.Collections.Generic.IReadOnlyList<Mcp.McpServerHandle>? mcpServers = null)
+      System.Collections.Generic.IReadOnlyList<SkillInfo>? skills = null,
+      System.Collections.Generic.IReadOnlyList<McpServerHandle>? mcpServers = null)
    {
       // Project config drives the base prompt choice and the dynamic blocks
       // below. Loaded once; if it's unavailable they fall back to their
@@ -597,7 +603,7 @@ public sealed class NativeAgentSettings : ISettingsMigration
    /// </summary>
    private static void _AppendMcpBlock(
       System.Text.StringBuilder sb,
-      System.Collections.Generic.IReadOnlyList<Mcp.McpServerHandle>? servers)
+      System.Collections.Generic.IReadOnlyList<McpServerHandle>? servers)
    {
       sb.Append("\n\nThis is an MCP project. Besides the built-in file tools, external Model ");
       sb.Append("Context Protocol servers supply tools named '<server>__<tool>'. Call them ");
@@ -622,7 +628,7 @@ public sealed class NativeAgentSettings : ISettingsMigration
          if (h.Identity != null && !string.IsNullOrEmpty(h.Identity.ServerName))
             sb.Append(" (").Append(h.Identity.Describe).Append(')');
 
-         if (h.State != Mcp.McpState.Connected)
+         if (h.State != McpState.Connected)
          {
             sb.Append("\n    unavailable: ").Append(h.Error ?? "not connected");
             continue;
@@ -656,7 +662,7 @@ public sealed class NativeAgentSettings : ISettingsMigration
 
    // "Setup, Build" — comma-joined step names (falling back to the command),
    // skipping empty-command steps. Used in the dynamic system-prompt block.
-   private static string _StepSummary(System.Collections.Generic.IReadOnlyList<Config.CommandStep> steps)
+   private static string _StepSummary(System.Collections.Generic.IReadOnlyList<CommandStep> steps)
    {
       var sb = new System.Text.StringBuilder();
       foreach (var s in steps)

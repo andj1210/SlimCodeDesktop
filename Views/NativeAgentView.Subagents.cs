@@ -6,6 +6,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Chat;
+using Ajsw.Agentic.Llm.OpenAi;
+using Ajsw.Agentic.Loop;
+using Ajsw.Agentic.Subagents;
+using Ajsw.Agentic.Tools;
+using Ajsw.Agentic.Tools.Context;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -19,12 +25,9 @@ using SlimCodeDesktop.Themes;
 
 using SlimCodeDesktop.Agents.Native;
 using SlimCodeDesktop.Agents.Native.Config;
-using SlimCodeDesktop.Agents.Native.Llm;
-using SlimCodeDesktop.Agents.Native.Mcp;
 using SlimCodeDesktop.Agents.Native.Permissions;
 using SlimCodeDesktop.Agents.Native.Sessions;
 using SlimCodeDesktop.Agents.Native.Skills;
-using SlimCodeDesktop.Agents.Native.Tools;
 using SlimCodeDesktop.Core;
 using SlimCodeDesktop.Views.Native;
 using SkiaSharp;
@@ -98,7 +101,7 @@ public partial class NativeAgentView
 
       var client = new OpenAiCompatClient(prov.BaseUrl, NullIfBlank(prov.ApiKey));
       var tools  = kind == SubagentKind.Write
-                   ? ToolRegistry.CreateFullDefaults()
+                   ? AgenticHost.CreateFullDefaults()
                    : ToolRegistry.CreateExplorationDefaults();
       if (kind == SubagentKind.Write)
          _RegisterProjectCommands(tools);

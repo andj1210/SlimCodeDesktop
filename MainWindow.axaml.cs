@@ -16,7 +16,6 @@ using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using SlimCodeDesktop.Agents;
-using SlimCodeDesktop.Agents.Settings;
 using SlimCodeDesktop.Core;
 using SlimCodeDesktop.Themes;
 using SlimCodeDesktop.Views.Native.Controls;

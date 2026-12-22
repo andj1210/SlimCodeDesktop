@@ -12,10 +12,12 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using System.IO;
+using Ajsw.Agentic.Mcp;
+using Ajsw.Agentic.Skills;
+using Ajsw.Agentic.Tools.Context;
+using Ajsw.Agentic.Tools.Shell;
 using SlimCodeDesktop.Agents.Native.Config;
-using SlimCodeDesktop.Agents.Native.Mcp;
 using SlimCodeDesktop.Agents.Native.Skills;
-using SlimCodeDesktop.Agents.Native.Tools;
 using SlimCodeDesktop.Core;
 using SlimCodeDesktop.Themes;
 
@@ -680,7 +682,7 @@ public partial class ProjectSettingsWindow : Window
       resultPanel.Children.Clear();
       resultPanel.Children.Add(Note("connecting…", ThemeBrushes.TextMuted));
 
-      var handle = new McpServerHandle(cfg.Clone(), _projectPath);
+      var handle = new McpServerHandle(cfg.Clone(), _projectPath, AgenticHost.McpClient);
       var log    = new List<string>();
       handle.SetLogSink((_, line) => log.Add(line));
 

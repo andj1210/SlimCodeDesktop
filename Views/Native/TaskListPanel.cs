@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Collections.Generic;
+using Ajsw.Agentic.Loop.TaskList;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -24,16 +25,6 @@ namespace SlimCodeDesktop.Views.Native;
 /// </summary>
 public sealed class TaskListPanel : UserControl
 {
-   public enum Status
-   {
-      Pending,
-      InProgress,
-      Completed,
-      Cancelled,
-   }
-
-   public readonly record struct TaskItem(Status Status, string Text);
-
    public TaskListPanel()
    {
       _chevron = new TextBlock
@@ -116,8 +107,8 @@ public sealed class TaskListPanel : UserControl
       int inProgress = 0;
       foreach (var it in items)
       {
-         if (it.Status == Status.Completed) done++;
-         if (it.Status == Status.InProgress) inProgress++;
+         if (it.Status == TaskItemStatus.Completed) done++;
+         if (it.Status == TaskItemStatus.InProgress) inProgress++;
          _bodyPanel.Children.Add(_BuildRow(it));
       }
 
@@ -154,18 +145,18 @@ public sealed class TaskListPanel : UserControl
       bool strike = false;
       switch (item.Status)
       {
-         case Status.Completed:
+         case TaskItemStatus.Completed:
             glyph = "☑";
             glyphBrush = ThemeBrushes.Accent;
             textBrush  = ThemeBrushes.TextMuted;
             strike = true;
             break;
-         case Status.InProgress:
+         case TaskItemStatus.InProgress:
             glyph = "◐";
             glyphBrush = ThemeBrushes.Accent;
             textBrush  = ThemeBrushes.TextPrimary;
             break;
-         case Status.Cancelled:
+         case TaskItemStatus.Cancelled:
             glyph = "⊘";
             glyphBrush = ThemeBrushes.TextMuted;
             textBrush  = ThemeBrushes.TextMuted;
@@ -194,7 +185,7 @@ public sealed class TaskListPanel : UserControl
          TextWrapping = TextWrapping.Wrap,
       };
       if (strike) textTb.TextDecorations = TextDecorations.Strikethrough;
-      if (item.Status == Status.InProgress) textTb.FontWeight = FontWeight.SemiBold;
+      if (item.Status == TaskItemStatus.InProgress) textTb.FontWeight = FontWeight.SemiBold;
 
       var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
       Grid.SetColumn(glyphTb, 0);

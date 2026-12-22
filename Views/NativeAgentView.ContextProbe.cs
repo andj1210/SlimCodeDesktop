@@ -3,8 +3,11 @@
 
 using System.Threading;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Llm;
+using Ajsw.Agentic.Llm.Discovery;
+using Ajsw.Agentic.Llm.OpenAi;
+using Ajsw.Agentic.Loop;
 using SlimCodeDesktop.Agents.Native;
-using SlimCodeDesktop.Agents.Native.Llm;
 using SlimCodeDesktop.Views.Native;
 
 namespace SlimCodeDesktop.Views;
@@ -55,7 +58,7 @@ public partial class NativeAgentView
       var apiKey  = NullIfBlank(prov.ApiKey);
       _ = Task.Run(async () =>
       {
-         var detected = await OpenAiCompatClient
+         var detected = await ContextWindowProbe
             .TryGetContextWindowAsync(baseUrl, apiKey, modelId!, CancellationToken.None)
             .ConfigureAwait(false);
          if (detected is int window)

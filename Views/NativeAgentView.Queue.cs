@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Loop;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;

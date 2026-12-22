@@ -13,6 +13,7 @@ class Program
       // below writes to -- hangs off the profile selected here.
       AppPaths.Initialize(args);
       CrashLog.Install();
+      AgenticHost.Configure();
       UpdateInstaller.CleanupLeftoversInBackground(UpdateInstaller.InstallDir);
       try
       {

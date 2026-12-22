@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using Ajsw.Agentic.Permissions;
+using Ajsw.Agentic.Tools;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -10,7 +12,6 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using SlimCodeDesktop.Agents.Native.Permissions;
-using SlimCodeDesktop.Agents.Native.Tools;
 using SlimCodeDesktop.Themes;
 
 namespace SlimCodeDesktop.Views.Native;

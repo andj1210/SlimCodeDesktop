@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Ajsw.Agentic: the LLM agent framework (agent loop, tools, MCP client,
+    permissions, subagents, skills) as a UI-free class library. SlimCode
+    Desktop is its first host; it must not reference the app, Avalonia or any
+    app-specific path or setting; those are injected by the host.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Ajsw.Agentic</RootNamespace>
+    <Version>0.0.10</Version>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ajsw.Agentic.Tests" />
+  </ItemGroup>
+
+  <!-- Tools/Documents (read_pdf, read_image). Keep the versions equal to the
+       app's: it adds the Linux SkiaSharp natives on top of these. -->
+  <ItemGroup>
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <PackageReference Include="PDFtoImage" Version="5.4.0" />
+    <PackageReference Include="SkiaSharp" Version="4.154.0" />
+  </ItemGroup>
+
+</Project>

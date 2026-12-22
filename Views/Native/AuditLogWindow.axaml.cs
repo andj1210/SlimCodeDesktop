@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Ajsw.Agentic.Permissions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;

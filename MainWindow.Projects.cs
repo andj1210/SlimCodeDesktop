@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Skills;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -15,7 +16,6 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using SlimCodeDesktop.Agents;
-using SlimCodeDesktop.Agents.Settings;
 using SlimCodeDesktop.Core;
 using SlimCodeDesktop.Themes;
 using SlimCodeDesktop.Views.Native.Controls;
@@ -471,7 +471,7 @@ public partial class MainWindow
    private void OpenProjectSetup(string path)
    {
       var store  = Agents.Native.Config.ProjectConfigStore.LoadOrCreate(path);
-      var skills = Agents.Native.Skills.SkillStore.Discover(path);
+      var skills = SkillStore.Discover(path);
       var win    = new Views.Native.ProjectSettingsWindow();
       win.Configure(store.Config, path, skills, updated =>
       {

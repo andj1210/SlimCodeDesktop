@@ -4,6 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using Ajsw.Agentic.Chat;
+using Ajsw.Agentic.Llm;
+using Ajsw.Agentic.Llm.Reasoning;
+using Ajsw.Agentic.Tools;
 
 namespace SlimCodeDesktop.Agents.Native.Sessions;
 
@@ -196,7 +200,7 @@ public sealed class ImageRecord
 }
 
 /// <summary>
-/// Serialized <see cref="Llm.PhaseTimings"/>, in whole milliseconds. Only the
+/// Serialized <see cref="PhaseTimings"/>, in whole milliseconds. Only the
 /// phases that actually took time are written, so a tool record carries two
 /// keys and an assistant record three or four.
 /// </summary>
@@ -211,7 +215,7 @@ public sealed class TimingRecord
    [JsonPropertyName("execMs")]     public int? ToolExecMs { get; set; }
 }
 
-/// <summary>Serialized <see cref="Llm.TokenReads"/>.</summary>
+/// <summary>Serialized <see cref="TokenReads"/>.</summary>
 public sealed class ReadsRecord
 {
    [JsonPropertyName("prompt")]    public int   Prompt { get; set; }
@@ -220,7 +224,7 @@ public sealed class ReadsRecord
    [JsonPropertyName("estimated")] public bool? Estimated { get; set; }
 }
 
-/// <summary>Serialized <see cref="Llm.SubagentTokens"/>.</summary>
+/// <summary>Serialized <see cref="SubagentTokens"/>.</summary>
 public sealed class SubagentRecord
 {
    [JsonPropertyName("promptTokens")]     public int          PromptTokens { get; set; }

@@ -5,7 +5,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using SlimCodeDesktop.Agents.Settings;
+using Ajsw.Agentic.Settings;
 
 namespace SlimCodeDesktop.Core;
 

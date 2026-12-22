@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System;
+using Ajsw.Agentic.Mcp;
+using Ajsw.Agentic.Subagents;
+using Ajsw.Agentic.Tools;
 using SlimCodeDesktop.Agents.Native;
-using SlimCodeDesktop.Agents.Native.Mcp;
-using SlimCodeDesktop.Agents.Native.Tools;
 using SlimCodeDesktop.Core;
 using Xunit;
 
@@ -23,8 +24,8 @@ public sealed class ShellAccessTests
    [Fact]
    public void BashTool_RegisteredOnlyInYoloBuild()
    {
-      Assert.Equal(AppInfo.IsYolo, ToolRegistry.CreateFullDefaults().TryGet("bash", out _));
-      Assert.Equal(AppInfo.IsYolo, ToolRegistry.CreateMcp(Array.Empty<McpServerHandle>()).TryGet("bash", out _));
+      Assert.Equal(AppInfo.IsYolo, AgenticHost.CreateFullDefaults().TryGet("bash", out _));
+      Assert.Equal(AppInfo.IsYolo, AgenticHost.CreateMcp(Array.Empty<McpServerHandle>()).TryGet("bash", out _));
       Assert.False(ToolRegistry.CreateExplorationDefaults().TryGet("bash", out _));
    }
 

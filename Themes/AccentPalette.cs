@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System;
+using Ajsw.Agentic.Settings;
 using Avalonia;
 using Avalonia.Media;
-using SlimCodeDesktop.Agents.Settings;
 
 namespace SlimCodeDesktop.Themes;
 

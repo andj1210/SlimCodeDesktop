@@ -5,14 +5,16 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Llm.Discovery;
+using Ajsw.Agentic.Llm.OpenAi;
+using Ajsw.Agentic.Llm.Reasoning;
+using Ajsw.Agentic.Settings;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using SlimCodeDesktop.Agents.Native;
-using SlimCodeDesktop.Agents.Native.Llm;
-using SlimCodeDesktop.Agents.Settings;
 using SlimCodeDesktop.Themes;
 using SlimCodeDesktop.Views.Native.Controls;
 
@@ -328,7 +330,7 @@ public partial class ModelCatalogWindow : Window
       try
       {
          using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-         var found = await OpenAiCompatClient.ListModelsAsync(
+         var found = await ModelLister.ListModelsAsync(
             provider.BaseUrl,
             string.IsNullOrWhiteSpace(provider.ApiKey) ? null : provider.ApiKey,
             cts.Token);

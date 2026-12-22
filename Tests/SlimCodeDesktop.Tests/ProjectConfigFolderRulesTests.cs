@@ -4,8 +4,8 @@
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Ajsw.Agentic.Tools.Context;
 using SlimCodeDesktop.Agents.Native.Config;
-using SlimCodeDesktop.Agents.Native.Tools;
 using SlimCodeDesktop.Core;
 using Xunit;
 

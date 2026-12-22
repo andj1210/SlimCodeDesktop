@@ -3,11 +3,11 @@
 
 using System;
 using System.Diagnostics;
+using Ajsw.Agentic.Llm;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
-using SlimCodeDesktop.Agents.Native.Llm;
 using SlimCodeDesktop.Core;
 
 using CorePlatform = SlimCodeDesktop.Core.Platform;

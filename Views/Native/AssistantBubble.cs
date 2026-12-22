@@ -3,6 +3,8 @@
 
 using System;
 using System.Text;
+using Ajsw.Agentic.Llm;
+using Ajsw.Agentic.Llm.Reasoning;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -10,7 +12,6 @@ using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using SlimCodeDesktop.Agents.Native.Llm;
 using SlimCodeDesktop.Markdown;
 using SlimCodeDesktop.Themes;
 

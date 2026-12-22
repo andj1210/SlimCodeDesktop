@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Ajsw.Agentic.Permissions;
 using SlimCodeDesktop.Core;
 
 namespace SlimCodeDesktop.Agents.Native.Permissions;
@@ -17,7 +18,7 @@ namespace SlimCodeDesktop.Agents.Native.Permissions;
 ///
 /// Seeded with safe defaults when missing — see <see cref="BuildDefault"/>.
 /// </summary>
-public sealed class GlobalPolicyStore
+public sealed class GlobalPolicyStore : IPolicyStore
 {
    private GlobalPolicyStore(string filePath, PermissionPolicy policy)
    {

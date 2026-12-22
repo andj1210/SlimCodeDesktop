@@ -7,6 +7,11 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Ajsw.Agentic.Chat;
+using Ajsw.Agentic.Llm;
+using Ajsw.Agentic.Llm.Reasoning;
+using Ajsw.Agentic.Loop;
+using Ajsw.Agentic.Permissions;
 using SlimCodeDesktop.Agents.Native.Permissions;
 using SlimCodeDesktop.Core;
 
@@ -98,7 +103,7 @@ public sealed class TranscriptStore
    /// Persist the session's reasoning-level pick. On resume the latest such
    /// record governs the level; absent any, the model's own default applies.
    /// </summary>
-   public void AppendReasoningChange(Llm.ReasoningLevel level)
+   public void AppendReasoningChange(ReasoningLevel level)
    {
       AppendRecord(new TranscriptRecord
       {
@@ -222,7 +227,7 @@ public sealed class TranscriptStore
       return list.Count > 0 ? list : null;
    }
 
-   private static TimingRecord? ToTimingRecord(Llm.PhaseTimings? timings)
+   private static TimingRecord? ToTimingRecord(PhaseTimings? timings)
    {
       if (!timings.HasValue || timings.Value.IsEmpty) return null;
       var t = timings.Value;
@@ -241,11 +246,11 @@ public sealed class TranscriptStore
    }
 
    /// <summary>Rebuild the phase timings from a stored record. Null when it has none.</summary>
-   public static Llm.PhaseTimings? TimingsFrom(TranscriptRecord r)
+   public static PhaseTimings? TimingsFrom(TranscriptRecord r)
    {
       var t = r.Timing;
       if (t == null) return null;
-      var p = new Llm.PhaseTimings
+      var p = new PhaseTimings
       {
          McpConnect     = Span(t.McpConnectMs),
          Prefill        = Span(t.PrefillMs),
@@ -260,7 +265,7 @@ public sealed class TranscriptStore
       static TimeSpan Span(int? ms) => ms.HasValue ? TimeSpan.FromMilliseconds(ms.Value) : TimeSpan.Zero;
    }
 
-   private static ReadsRecord? ToReadsRecord(Llm.TokenReads? reads)
+   private static ReadsRecord? ToReadsRecord(TokenReads? reads)
    {
       if (!reads.HasValue) return null;
       var r = reads.Value;
@@ -274,12 +279,12 @@ public sealed class TranscriptStore
    }
 
    /// <summary>Rebuild the read accounting from a stored record. Null when it has none.</summary>
-   public static Llm.TokenReads? ReadsFrom(TranscriptRecord r)
+   public static TokenReads? ReadsFrom(TranscriptRecord r)
    {
       return r.Reads != null ? FromReadsRecord(r.Reads) : null;
    }
 
-   private static Llm.TokenReads FromReadsRecord(ReadsRecord x) => new()
+   private static TokenReads FromReadsRecord(ReadsRecord x) => new()
    {
       Prompt      = x.Prompt,
       ToolResults = x.ToolResults,
@@ -287,7 +292,7 @@ public sealed class TranscriptStore
       Estimated   = x.Estimated == true,
    };
 
-   private static SubagentRecord? ToSubagentRecord(Llm.SubagentTokens? tokens)
+   private static SubagentRecord? ToSubagentRecord(SubagentTokens? tokens)
    {
       if (!tokens.HasValue || tokens.Value.IsEmpty) return null;
       var t = tokens.Value;
@@ -303,11 +308,11 @@ public sealed class TranscriptStore
    }
 
    /// <summary>Rebuild a subagent run's token totals from a stored record. Null when it has none.</summary>
-   public static Llm.SubagentTokens? SubagentFrom(TranscriptRecord r)
+   public static SubagentTokens? SubagentFrom(TranscriptRecord r)
    {
       var x = r.Subagent;
       if (x == null) return null;
-      return new Llm.SubagentTokens
+      return new SubagentTokens
       {
          PromptTokens     = x.PromptTokens,
          CachedReadTokens = x.CachedReadTokens ?? 0,

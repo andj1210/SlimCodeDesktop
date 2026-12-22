@@ -1,7 +1,7 @@
 // Copyright 2026 Andreas Jung
 // SPDX-License-Identifier: GPL-3.0-only
 
-using SlimCodeDesktop.Agents.Settings;
+using Ajsw.Agentic.Settings;
 using SlimCodeDesktop.Themes;
 
 namespace SlimCodeDesktop.Core;

@@ -6,6 +6,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Settings;
+using Ajsw.Agentic.Tools;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -15,7 +17,6 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using SlimCodeDesktop.Agents;
-using SlimCodeDesktop.Agents.Settings;
 using SlimCodeDesktop.Core;
 using SlimCodeDesktop.Themes;
 using SlimCodeDesktop.Views.Native;
@@ -424,7 +425,7 @@ public partial class MainWindow
       btnGlobal.Click += (_, _) =>
       {
          var store = Agents.Native.Permissions.GlobalPolicyStore.LoadOrCreate();
-         var tools = Agents.Native.Tools.ToolRegistry.CreateFullDefaults();
+         var tools = AgenticHost.CreateFullDefaults();
          var win   = new Views.Native.PermissionEditorWindow();
          win.Configure(
             Views.Native.PermissionEditorWindow.Mode.Global,

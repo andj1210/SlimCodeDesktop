@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using Ajsw.Agentic.Chat;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;

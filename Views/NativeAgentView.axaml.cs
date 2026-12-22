@@ -6,6 +6,17 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Ajsw.Agentic.Chat;
+using Ajsw.Agentic.Llm;
+using Ajsw.Agentic.Llm.OpenAi;
+using Ajsw.Agentic.Loop;
+using Ajsw.Agentic.Loop.TaskList;
+using Ajsw.Agentic.Permissions;
+using Ajsw.Agentic.Skills;
+using Ajsw.Agentic.Subagents;
+using Ajsw.Agentic.Tools;
+using Ajsw.Agentic.Tools.Context;
+using Ajsw.Agentic.Tools.Shell;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -21,12 +32,9 @@ using SlimCodeDesktop.Themes;
 // keeping it qualified makes the AddHandler call below readable.
 using SlimCodeDesktop.Agents.Native;
 using SlimCodeDesktop.Agents.Native.Config;
-using SlimCodeDesktop.Agents.Native.Llm;
-using SlimCodeDesktop.Agents.Native.Mcp;
 using SlimCodeDesktop.Agents.Native.Permissions;
 using SlimCodeDesktop.Agents.Native.Sessions;
 using SlimCodeDesktop.Agents.Native.Skills;
-using SlimCodeDesktop.Agents.Native.Tools;
 using SlimCodeDesktop.Core;
 using SlimCodeDesktop.Views.Native;
 using SkiaSharp;
@@ -539,7 +547,7 @@ public partial class NativeAgentView : UserControl
       // solving). Before the first send the handles have no tools yet and
       // only the built-in part is present.
       bool isMcp = _IsMcpProject();
-      var tools  = isMcp ? ToolRegistry.CreateMcp(_mcpHandles) : ToolRegistry.CreateFullDefaults();
+      var tools  = isMcp ? AgenticHost.CreateMcp(_mcpHandles) : AgenticHost.CreateFullDefaults();
 
       // Before the context-usage tool, whose low-context advice names
       // start_new_session only when that tool is really there.
@@ -603,16 +611,25 @@ public partial class NativeAgentView : UserControl
             "build",
             "Compile/build the project using its configured steps to verify your " +
             "changes compile. Takes no arguments — the steps are set by the user.",
-            c => (c.BuildSteps, c.BuildTimeoutSec)));
+            root => _ProjectSteps(root, c => (c.BuildSteps, c.BuildTimeoutSec))));
       if (hasTest)
          tools.Register(new ProjectCommandTool(
             "test",
             "Run the project's configured test steps to verify behavior. Takes no " +
             "arguments — the steps are set by the user.",
-            c => (c.TestSteps, c.TestTimeoutSec)));
+            root => _ProjectSteps(root, c => (c.TestSteps, c.TestTimeoutSec))));
       // Reads the full logs those runs keep (per project, see CommandLogStore).
       if (hasBuild || hasTest)
          tools.Register(new CommandLogTool());
+   }
+
+   // Step source for a ProjectCommandTool: the project config is read fresh on
+   // every run, so edits in Project settings apply without rebuilding the loop.
+   private static (IReadOnlyList<CommandStep> steps, int timeoutSec) _ProjectSteps(
+      string projectRoot,
+      Func<ProjectConfig, (IReadOnlyList<CommandStep> steps, int timeoutSec)> select)
+   {
+      return select(ProjectConfigStore.LoadOrCreate(projectRoot).Config);
    }
 
    private ITool? _LookupTool(string name)

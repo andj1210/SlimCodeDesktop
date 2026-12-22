@@ -85,15 +85,21 @@
 
   <!--
     Keep the SDK's default **/*.cs globbing out of folders that hold other
-    projects' sources: Tests\ (built via the solution), tools\ (standalone
+    projects' sources: Lib\ (class libraries, referenced below), Tests\
+    (built via the solution), tools\ (standalone
     file-based scripts, see the usage line in each) and packages\ (the
     project-local NuGet cache — test packages such as xunit.v3 ship .cs
     content files there).
   -->
   <ItemGroup>
-    <Compile Remove="Tests\**;tools\**;packages\**" />
-    <None Remove="Tests\**;tools\**;packages\**" />
-    <AvaloniaXaml Remove="Tests\**;tools\**;packages\**" />
+    <Compile Remove="Lib\**;Tests\**;tools\**;packages\**" />
+    <None Remove="Lib\**;Tests\**;tools\**;packages\**" />
+    <AvaloniaXaml Remove="Lib\**;Tests\**;tools\**;packages\**" />
+  </ItemGroup>
+
+  <!-- The agent framework (agent loop, tools, MCP, permissions, skills). -->
+  <ItemGroup>
+    <ProjectReference Include="Lib\Ajsw.Agentic\Ajsw.Agentic.csproj" />
   </ItemGroup>
 
   <!-- Raster icons for the window, title bar and About page (avares://). The

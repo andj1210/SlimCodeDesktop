@@ -8,3 +8,8 @@
   A note in the chat shows the change. Switching the model checks again.
 
 ### Other changes
+
+- **Agent core is now a library** (`Ajsw.Agentic`): the agent loop, tools, MCP
+  client, permissions, subagents and skills moved into a UI-free class library,
+  with SlimCode Desktop as its first host. It is GPL-3.0-only like the app;
+  relaxing the library's license is being considered for later.

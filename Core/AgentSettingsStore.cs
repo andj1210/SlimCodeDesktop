@@ -6,8 +6,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Ajsw.Agentic.Settings;
 using SlimCodeDesktop.Agents;
-using SlimCodeDesktop.Agents.Settings;
 
 namespace SlimCodeDesktop.Core;
 
